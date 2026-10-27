@@ -1,0 +1,11 @@
+### Fases
+
+01. [Arquitetura do código](phase1/01-architecture.md): Organização dos módulos e da distribuição de responsabilidades na implementação.
+
+02. [Cabeçalho do SubControl](phase1/02-subcontrol_header.md): Formato das mensagens de controlo, operações e respostas.
+
+03. [Regras do SubControl](phase1/03-subcontrol_rules.md): Estados da sessão e fluxos normais entre clientes e um broker.
+
+04. [Cabeçalho do EventCast](phase1/04-eventcast_header.md): Publicações, entregas e confirmações sobre UDP.
+
+05. [Implementação da fase 1](phase1/05-implementation.md): Decisões de implementação, execução, testes e limitações.

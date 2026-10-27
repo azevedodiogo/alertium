@@ -1,0 +1,94 @@
+# Implementação da fase 1
+
+O sistema arranca pelo `run.sh`, lê a configuração, estabelece sessões TCP e entrega publicações por UDP através de um broker. Os registos das duas pontas usam o mesmo tópico e identificador de publicação.
+
+## Decisões de implementação
+
+| Decisão | Justificação |
+| ------- | ------------ |
+| Biblioteca padrão, sockets diretos e threads | Seguir a orientação do professor e tratar comunicações concorrentes sem instalação de pacotes. |
+| Python 3.10 ou superior | Suportar as anotações de tipos usadas no código. |
+| Locks no estado partilhado e eventos para notificações e paragem | Proteger sessões, filtros, identificadores, confirmações e registos contra acessos concorrentes. |
+| Threads não daemon e `join` durante a terminação | Fechar os recursos e aguardar pelo término das threads antes de sair do processo. |
+| `run.sh` resolve a sua diretoria e usa `exec` | Funcionar a partir de qualquer diretoria e manter o grupo de processos original. |
+| Estado guardado em memória | A fase 1 não exige persistência das sessões. |
+| Porta UDP dos clientes atribuída pelo sistema e anunciada no `OPEN` | Evitar conflitos e permitir ao broker responder pelo EventCast. |
+| Identificador de publicação sequencial por publicador | Obter identificadores únicos entre os seus fluxos e preservá-los no encaminhamento. |
+| Identificadores EventCast de 4 bytes, sem reutilização durante a execução | Manter os campos compactos e impedir colisões com publicações ou confirmações antigas. O tratamento definitivo do esgotamento fica por definir. |
+| Conteúdo sintético `value=<identificador>` | Exercer o transporte sem depender de sensores ou bibliotecas. |
+| Um envio por subscritor, com o maior QoS dos filtros correspondentes limitado pelo QoS do fluxo | Evitar cópias causadas por filtros sobrepostos. |
+| Deduplicação apenas nas entregas com QoS 2 | Preservar os registos repetidos exigidos por G1. Não substitui a retransmissão necessária sob perdas. |
+| Tempo Unix em milissegundos e flush por linha | Cumprir o formato e preservar linhas já escritas mesmo após `SIGKILL`. |
+| Abrir cada registo em modo de escrita | Não misturar publicações e entregas de execuções anteriores. |
+| Relógio monótono para prazos e agendamento | Evitar que ajustes do relógio do sistema alterem os intervalos. |
+
+## Estado dos processos
+
+| Processo | Estado principal |
+| -------- | ---------------- |
+| Publicador | Sessão, fluxos, próximo identificador e transmissões por confirmar pelo broker. |
+| Subscritor | Sessão, filtros ativos e publicações já registadas em QoS 2. |
+| Broker | Sessões, identificadores, endereços UDP, fluxos, filtros e entregas por confirmar. |
+
+O broker identifica um emissor UDP pelo IP da sessão TCP e pela porta anunciada no `OPEN`. A sessão tem de estar aberta e o fluxo registado antes de aceitar a publicação.
+
+## Threads e sincronização
+
+- O broker aceita ligações numa thread e cria uma thread de leitura por sessão TCP, além da thread de receção UDP.
+- O publicador executa cada fluxo numa thread. Os clientes recebem TCP e UDP em threads separadas.
+- Um lock protege os dados do broker. O encaminhamento usa uma cópia dos destinatários e realiza os envios fora desse lock.
+- Cada sessão tem locks para o estado, a serialização de pedidos e a escrita TCP. A thread de leitura continua a responder enquanto outra espera pela confirmação de um pedido.
+- O EventCast protege o contador e as transmissões pendentes. O Logger protege a escrita e o flush de cada linha.
+- A paragem usa eventos. O fecho TCP usa `shutdown` para desbloquear leituras. A thread UDP termina antes de o seu socket ser fechado.
+
+## Configuração e execução
+
+- `duration` e `at` contam desde o início do processo. `start_after` conta desde a aceitação da sessão.
+- Os fluxos publicam independentemente à taxa `rate`, até atingir `count`.
+- Depois da última publicação, o publicador espera confirmações até ao máximo de `drain`. Termina antes quando todas chegam.
+- As entradas `at` são executadas por instante, preservando a ordem do ficheiro em caso de empate.
+- Subscrições iniciais repetidas usam o maior QoS. Um `SUBSCRIBE` posterior atualiza o QoS para futuras entregas.
+- Ao cancelar, o broker remove entregas pendentes sem correspondência nos filtros restantes. O subscritor também descarta datagramas atrasados sem interesse ativo.
+- Retirar um fluxo ou fechar o publicador não elimina as entregas já aceites pelo broker para os subscritores.
+- Um registo repetido com o mesmo QoS é aceite. Alterar o QoS de um fluxo registado é recusado. Retirar um fluxo ou filtro já ausente é aceite.
+
+## Prazos e término
+
+| Prazo interno | Valor |
+| ------------- | ----- |
+| Ligação inicial ao broker | 5 s |
+| Intervalo entre tentativas iniciais | 50 ms |
+| Resposta a um pedido SubControl | 5 s |
+| Espera máxima pelo fecho na terminação do processo | 1 s |
+| Timeout das operações bloqueantes de socket | 100 ms |
+
+Uma leitura ou aceitação sem dados volta a esperar após os 100 ms. Esse intervalo permite verificar a paragem e não expira a sessão. No broker, as sessões são fechadas em paralelo para que o tempo de terminação não cresça um segundo por cliente.
+
+As tentativas iniciais permitem arrancar os três papéis em paralelo. Não existe reconexão automática após uma sessão estabelecida ser perdida. Estes prazos são valores iniciais a avaliar nas fases seguintes.
+
+Perante fecho TCP, falha ou prazo de resposta esgotado, a sessão é encerrada e o estado associado é removido. A confirmação de `CLOSE` também fecha o socket TCP e liberta o estado da sessão, incluindo no fecho simultâneo. Não se retransmitem pedidos SubControl. O TCP trata da fiabilidade dos bytes. Uma mensagem binária impossível de interpretar encerra a ligação. Um pedido inválido interpretável recebe negação.
+
+`SIGTERM` e `SIGINT` desencadeiam a terminação com o mesmo limite de espera pelo fecho. Não são criados processos desligados nem grupos de processos novos.
+
+## Validação
+
+Executar `python3 -B -m unittest discover -s tests -v`.
+
+Os testes verificam arranque a partir de outra diretoria, portas configuráveis, arranque paralelo, entrega e registos, filtros sobrepostos, vários publicadores e subscritores, ações temporizadas, fecho simultâneo, `SIGTERM`, flush perante `SIGKILL`, codificação binária e acessos concorrentes de threads.
+
+Um broker de teste verifica os bytes enviados pelo publicador, anuncia uma porta UDP e só aceita `OPEN` e `REGISTER` após confirmar que ainda não recebeu publicações. Os testes dos cabeçalhos cobrem os bits de QoS, campos reservados, fragmentação e concatenação TCP, mensagens truncadas, comprimentos UTF-8, identificadores de 32 bits e o limite UDP.
+
+Os testes de rede usam loopback. A topologia XML é verificada estruturalmente. A validação inclui identificadores e registos escritos por várias threads, confirmações UDP concorrentes e fecho durante o processamento de uma entrega.
+
+Em 2026-10-27, os **27 testes passaram** em Linux com Python 3.12.3, usando os formatos de cabeçalho definidos nesta fase.
+
+A arquitetura pedida para a fase 1 na secção 6 do enunciado está descrita em [01-architecture.md](01-architecture.md) e no estado dos processos acima.
+
+A topologia e as configurações para a VM estão em [examples/core](../../examples/core/README.md). A validação real no CORE e a captura de rede permanecem pendentes: o CORE não está instalado neste ambiente.
+
+## Limites desta fase
+
+- Há ACKs UDP, mas ainda não há retransmissões sob perdas.
+- `evict_after` é lido e validado. A expulsão por ausência de ACKs será implementada na fase 2.
+- `peer` é lido. Configurações com vizinhos são recusadas explicitamente até à fase 4.
+- Os resultados locais não demonstram ainda fiabilidade sob perdas nem concluem as fases 2 a 4.
