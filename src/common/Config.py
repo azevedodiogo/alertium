@@ -102,7 +102,7 @@ def options(value: str, names: set[str]) -> tuple[str, dict[str, str]]:
     return tokens[0], result
 
 
-def read_config(path: Path, role: Role) -> BrokerConfig | PublisherConfig | SubscriberConfig:
+def read_config(path: Path, role: Role, *, log_override: Path | None = None) -> BrokerConfig | PublisherConfig | SubscriberConfig:
     required = {
         Role.BROKER: {"bind", "control_port", "data_port", "duration", "evict_after"},
         Role.PUBLISHER: {"broker_control", "log", "start_after", "drain"},
@@ -141,7 +141,7 @@ def read_config(path: Path, role: Role) -> BrokerConfig | PublisherConfig | Subs
         )
 
     broker = endpoint(scalar("broker_control"))
-    log = Path(scalar("log"))
+    log = log_override if log_override is not None else Path(scalar("log"))
     if not log.is_absolute() or not log.parent.is_dir():
         raise ValueError("The log path must be absolute and its directory must exist")
     if role == Role.PUBLISHER:
