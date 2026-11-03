@@ -14,7 +14,7 @@ Os módulos de `src/` têm as seguintes responsabilidades:
 | `common/Config.py` | Ler e validar os ficheiros de configuração. |
 | `common/Messages.py` | Definir os campos comuns, validar tópicos e filtros e codificar e descodificar mensagens SubControl. |
 | `common/SubControl.py` | Gerir as sessões, a comunicação de controlo sobre TCP e os prazos de resposta. |
-| `common/EventCast.py` | Codificar e descodificar mensagens EventCast e transportar publicações e confirmações sobre UDP; as retransmissões ficam para a fase 2. |
+| `common/EventCast.py` | Codificar e descodificar mensagens EventCast e transportar publicações e confirmações sobre UDP; a fase 2 acrescenta filas, retransmissões e RTO adaptativo. |
 | `common/Logger.py` | Escrever os registos no formato obrigatório, com flush por linha. |
 | `common/Runtime.py` | Coordenar a paragem, supervisionar as threads e aguardar o seu término. |
 
@@ -25,3 +25,5 @@ Cada processo usa threads da biblioteca padrão e sockets diretos.
 - O publicador usa ainda uma thread por fluxo.
 
 O estado partilhado é protegido por locks. As esperas por mensagens ou confirmações não mantêm o lock global do broker adquirido.
+
+Na [fase 2](../phase2/01-reliability.md), cada EventCast passa a ter também uma thread de envio e retransmissão; o broker acrescenta uma thread de verificação de `evict_after`.

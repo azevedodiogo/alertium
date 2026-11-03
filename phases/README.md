@@ -9,3 +9,7 @@
 04. [Cabeçalho do EventCast](phase1/04-eventcast_header.md): Publicações, entregas e confirmações sobre UDP.
 
 05. [Implementação da fase 1](phase1/05-implementation.md): Decisões de implementação, execução, testes e limitações.
+
+06. [Fiabilidade da fase 2](phase2/01-reliability.md): Janela, filas, retransmissão adaptativa, ACKs e expulsão.
+
+07. [Testes da fase 2](phase2/02-tests.md): Condições, resultados e validação pendente no CORE.

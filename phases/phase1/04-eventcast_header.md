@@ -65,6 +65,6 @@ O total é **5 bytes**. Uma confirmação só remove uma transmissão pendente s
 
 O broker confirma depois de encaminhar para os interessados locais. O subscritor confirma depois de tratar a entrega e, quando aplicável, escrever o registo. Um ACK é local ao salto e não prova entrega de ponta a ponta.
 
-Estas confirmações permitem terminar o `drain` do publicador assim que o broker confirmou tudo. Nesta fase não há retransmissões: a fiabilidade sob perdas fica para a fase 2.
+Estas confirmações permitem terminar o `drain` do publicador assim que o broker confirmou tudo. A fase 1 apenas envia e confirma; a [fase 2](../phase2/01-reliability.md) acrescenta retransmissão adaptativa e filas, mantendo estes campos.
 
 O código reconhece o formato de `FORWARD`, mas o encaminhamento entre brokers só será implementado na fase 4.

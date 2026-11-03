@@ -1,0 +1,82 @@
+# Fiabilidade do EventCast
+
+Esta fase acrescenta retransmissões nos dois saltos e expulsão de subscritores. Mantém os [campos SubControl](../phase1/02-subcontrol_header.md), os [campos EventCast](../phase1/04-eventcast_header.md) e o contrato de execução.
+
+## Janela e filas
+
+- Podem existir **32 transmissões em trânsito por destinatário**. O limite é interno, definido por `WINDOW_SIZE` em `common/EventCast.py`.
+- As novas mensagens ficam numa fila FIFO quando a janela está cheia. Um ACK válido liberta uma posição; não é preciso esperar pelas mensagens anteriores.
+- Cada destinatário tem fila, janela e estimativa de RTT próprias. Um destinatário sem ACKs não impede os restantes de progredir.
+- Só se retransmitem as mensagens cujo prazo expirou. O datagrama é reenviado com os mesmos bytes e identificadores.
+- Não se preserva a ordem de entrega. Em QoS 1 não se eliminam repetições: o broker volta a encaminhar uma publicação repetida e o subscritor volta a registá-la.
+
+A fila é guardada em memória, sem limite fixo de entradas. A janela limita o tráfego em trânsito, não o total de mensagens guardadas. Esta escolha mantém a geração à taxa configurada; a expulsão liberta as filas de subscritores que deixam de confirmar.
+
+## Temporizador adaptativo
+
+Cada destino mantém `SRTT`, uma estimativa do RTT, e `RTTVAR`, uma estimativa da sua variação. Só se usam ACKs de transmissões enviadas uma vez: após uma retransmissão não sabemos a que envio corresponde a confirmação.
+
+Na primeira amostra `R`, inicializam-se `SRTT = R` e `RTTVAR = R / 2`. Nas seguintes:
+
+```text
+RTTVAR = 3/4 × RTTVAR + 1/4 × |SRTT - R|
+SRTT   = 7/8 × SRTT + 1/8 × R
+RTO    = SRTT + max(1 ms, 4 × RTTVAR)
+```
+
+A atualização usa o `SRTT` anterior no cálculo de `RTTVAR`. A fórmula e a exclusão das amostras ambíguas seguem o mecanismo descrito na [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298.html#section-2). Os limites abaixo são escolhas nossas para o EventCast, diferentes dos limites TCP dessa RFC.
+
+| Parâmetro | Valor | Justificação |
+| --- | --- | --- |
+| RTO inicial | 1 s | Permitir a primeira medição sem pressupor o RTT da rede. |
+| RTO mínimo | 200 ms | Evitar retransmissões demasiado rápidas perante variações pequenas. |
+| RTO máximo | 2 s | Manter tentativas regulares durante os testes e as pausas de subscritores. |
+| Granularidade usada no cálculo | 1 ms | Evitar uma margem de variação nula. |
+| Verificação dos prazos | Até 50 ms entre verificações | Equilibrar reação e atividade da thread. |
+
+Cada transmissão guarda o seu próprio prazo. Ao retransmitir, duplica o intervalo dessa transmissão até ao máximo de 2 s. ACKs posteriores sem retransmissão atualizam a estimativa para os novos envios. Não há um número máximo de tentativas: aplicam-se `drain`, `evict_after`, `duration` e o fecho das sessões.
+
+## ACKs
+
+- O broker confirma a publicação depois de guardar as entregas nas filas dos interessados. Essa confirmação transfere para o broker a responsabilidade pelas entregas aceites.
+- O subscritor confirma depois de tratar a entrega e escrever o registo com flush. Também confirma repetições e datagramas atrasados que já não correspondam aos filtros ativos.
+- Só se aceita um ACK se corresponder a uma transmissão já enviada, ainda pendente, e vier do IP e porta esperados. ACKs duplicados ou de mensagens ainda em fila são ignorados.
+- O ACK não recebe outro ACK. Se se perder, o emissor retransmite os dados e o recetor volta a confirmar.
+
+## Expulsão
+
+O broker verifica os subscritores a cada 50 ms, sujeito ao agendamento das threads:
+
+1. A primeira entrega pendente inicia o prazo `evict_after`.
+2. Um ACK válido que confirme uma entrega pendente reinicia o prazo, mesmo que existam outras entregas antigas por confirmar.
+3. Quando já não há entregas pendentes, o prazo fica desativado. Uma entrega futura inicia um novo prazo.
+4. Ao expirar, o broker descarta a fila e as transmissões em trânsito e fecha imediatamente a sessão TCP, sem esperar por uma confirmação de `CLOSE`.
+
+Novas publicações e ACKs duplicados não reiniciam o prazo. A expiração é decidida com o mesmo lock usado na receção de ACKs. A remoção da sessão e a colocação de novas entregas em fila são coordenadas pelo lock do broker.
+
+## Cancelamento e término
+
+- As entregas pendentes mantêm o QoS original. Atualizações de subscrição só afetam novas entregas.
+- Um cancelamento retira as entregas que já não correspondam a nenhum filtro ativo. Os restantes filtros e entregas continuam.
+- O publicador continua a enviar a fila e a retransmitir durante `drain`, contado após a última publicação. Termina antes se não houver pendentes; no fim do prazo deixa de retransmitir e fecha a sessão.
+- Fechar o publicador não elimina as entregas já aceites pelo broker para os subscritores.
+- O fecho de uma sessão de subscritor descarta a sua fila e janela. ACKs que cheguem depois são ignorados.
+
+## Threads
+
+Cada EventCast tem uma thread de receção e outra de envio e retransmissão. O broker tem ainda uma thread de verificação de `evict_after`.
+
+`send()` apenas coloca a mensagem em fila. Assim, o broker consegue aceitar as entregas sob o seu lock sem fazer envios UDP nesse caminho. A thread de envio usa o lock do EventCast para impedir que um envio concorra com a remoção da mesma transmissão. Não mantém o lock global do broker.
+
+## Exemplo de perda de um ACK
+
+| Passo | Emissor → destino | Mensagem | Resultado |
+| --- | --- | --- | --- |
+| 1 | Publicador → broker | `PUBLISH`, transmissão 7, publicação 42 | Broker aceita e cria uma entrega. |
+| 2 | Broker → publicador | `ACK 7` | Confirma a aceitação no primeiro salto. |
+| 3 | Broker → subscritor | `DELIVER`, transmissão 93, publicação 42, QoS 1 | Subscritor regista a publicação. |
+| 4 | Subscritor → broker | `ACK 93` | Perde-se na rede. |
+| 5 | Broker → subscritor | Retransmissão de `DELIVER 93`, publicação 42 | O prazo expirou; o subscritor regista novamente em QoS 1. |
+| 6 | Subscritor → broker | `ACK 93` | Liberta a posição na janela. |
+
+Se se perder o ACK do primeiro salto, o publicador repete `PUBLISH 7`; em G1, o broker volta a encaminhar a publicação 42 numa nova transmissão para o subscritor.

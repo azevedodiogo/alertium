@@ -1,10 +1,10 @@
 # CC — TP2
 
-Implementação da fase 1: um broker, sessões SubControl/TCP e publicações EventCast/UDP, com threads e sem dependências externas. Requer Python 3.10 ou superior num sistema Linux.
+Implementação das fases 1 e 2: um broker, sessões SubControl/TCP e EventCast/UDP com retransmissões adaptativas, janela de 32 mensagens por destinatário e expulsão por `evict_after`. Usa threads e não tem dependências externas. Requer Python 3.10 ou superior num sistema Linux.
 
 ## Executar
 
-Executar os três papéis nos respetivos nós da topologia CORE, seguindo as [instruções e configurações](core/README.md). O exemplo publica dez leituras.
+Executar os três papéis nos respetivos nós da topologia CORE, seguindo as [instruções e configurações](core/README.md). O exemplo publica 200 leituras G1 numa rede com perdas e atraso.
 
 O `run.sh` pode ser invocado por caminho absoluto a partir de outra diretoria. O caminho passado a `--config` e o caminho `log` devem ser absolutos.
 
@@ -20,4 +20,4 @@ Os testes automáticos usam apenas sockets locais e processos temporários. A va
 
 As decisões e os formatos dos protocolos estão em [phases](phases/README.md).
 
-As retransmissões sob perdas e a expulsão por `evict_after` ficam para a fase 2. As ligações entre brokers ficam para a fase 4. A validação real no CORE ainda está pendente.
+As regras e os testes de fiabilidade estão na [fase 2](phases/phase2/01-reliability.md). As ligações entre brokers ficam para a fase 4. A validação real no CORE ainda está pendente.

@@ -1,5 +1,7 @@
 # Implementação da fase 1
 
+Este ficheiro descreve a base implementada na fase 1. As alterações posteriores de filas, retransmissão e expulsão estão documentadas na [fase 2](../phase2/01-reliability.md).
+
 O sistema arranca pelo `run.sh`, lê a configuração, estabelece sessões TCP e entrega publicações por UDP através de um broker. Os registos das duas pontas usam o mesmo tópico e identificador de publicação.
 
 ## Decisões de implementação

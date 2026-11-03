@@ -1,0 +1,35 @@
+# Validação da fase 2
+
+Executar na raiz:
+
+```sh
+python3 -B -m unittest discover -s tests -v
+```
+
+Em 2026-11-03 passaram **39 testes** em Linux com Python 3.12.3: os 28 anteriores e 11 novos testes da fase 2.
+
+| Teste novo | Condições | Resultado observado |
+| --- | --- | --- |
+| Estimativa de RTO | Amostras controladas de RTT e variação | Cálculo e limites de 200 ms a 2 s corretos. |
+| Janela e fila | 35 mensagens para um destino sem ACKs | Saem 32; as restantes aguardam. Só um ACK válido de um envio pendente liberta uma posição. |
+| Retransmissão seletiva | Cinco mensagens; perde-se o primeiro ACK da publicação 2 | Só a transmissão 2 se repete, com os mesmos identificadores. |
+| Regra de Karn | Confirmação após uma retransmissão e depois um envio sem perda | A primeira não fornece amostra de RTT; o envio seguinte fornece. |
+| Destinos independentes | Um destino com a janela cheia e outro a confirmar | O segundo confirma todas as suas mensagens sem esperar pelo primeiro. |
+| Limite de `drain` | Janela cheia e mensagens em fila, sem ACKs | Retransmite durante o prazo; o fecho para a thread e descarta todos os pendentes. |
+| Prazo de expulsão | Tempos controlados e ACKs repetidos ou desconhecidos | Só o progresso efetivo reinicia o prazo; sem pendentes não há expiração. |
+| Perdas nos dois saltos | 12 publicações G1; perda determinística de um `PUBLISH`, um `DELIVER` e um ACK em cada salto | Todas chegam, com registos repetidos; as retransmissões preservam os bytes. |
+| Pausa curta | Subscritor parado 250 ms com `evict_after=1.2`; 40 publicações a 25/s | Mantém a sessão e recebe todas as publicações. |
+| Pausa longa | Subscritor parado além de `evict_after=0.6`; 60 publicações a 30/s | O broker fecha a sessão próximo do prazo e não entrega publicações posteriores ao fecho. |
+| Subscritor inativo | Sem publicações, com `evict_after=0.1` | Mantém a sessão enquanto não existem entregas pendentes. |
+
+Os testes de perdas usam sockets reais em loopback e descartam datagramas na saída para tornar o resultado reproduzível. As pausas usam `SIGSTOP` e `SIGCONT` no processo do subscritor; todas as suas threads ficam paradas. Os processos do programa mantêm o grupo de processos original.
+
+## Teste no CORE em Docker
+
+Usar a [topologia e instruções](../../core/README.md) existentes, com 5% de perdas e 50 ms de atraso nas quatro ligações entre routers, nos dois sentidos. As configurações publicam 200 mensagens G1 a 20/s.
+
+Confirmar nos registos os pares tópico/identificador: todas as publicações devem aparecer no subscritor que permaneça ativo durante o teste; em G1 podem aparecer mais de uma vez. Na captura, confirmar a sessão antes dos dados, os ACKs por salto, várias mensagens em trânsito e a retransmissão apenas dos pendentes expirados.
+
+Repetir com o subscritor parado por menos e por mais de `evict_after=5`. No primeiro caso, deve recuperar; no segundo, o broker deve fechar o TCP e deixar de lhe enviar novas publicações. Comparar também uma execução sem perdas.
+
+**Pendente:** a execução real no CORE em Docker e as capturas de rede. Os testes locais não substituem essa evidência. Os valores do RTO e da janela são iniciais e devem ser avaliados nesse ambiente.
