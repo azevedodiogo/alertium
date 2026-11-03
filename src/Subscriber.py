@@ -30,13 +30,7 @@ class Subscriber:
                 if (message.kind != EventKind.DELIVER or address != self.control.remote_udp
                         or self.control.state != SessionState.OPEN):
                     return
-                with self.lock:
-                    if any(matches_filter(topic_filter, message.topic) for topic_filter in self.filters):
-                        key = message.topic, message.message_id
-                        if message.qos == 1 or key not in self.delivered:
-                            logger.write(message.topic, message.message_id)
-                            if message.qos == 2:
-                                self.delivered.add(key)
+                self._record_delivery(message, logger)
                 events.acknowledge(message, address)
 
             events.start(receive)
@@ -65,3 +59,18 @@ class Subscriber:
                 self.control.close()
             events.close()
             logger.close()
+
+    def _record_delivery(self, message: EventMessage, logger: Logger) -> bool:
+        with self.lock:
+            if not any(matches_filter(topic_filter, message.topic) for topic_filter in self.filters):
+                return False
+            # G1 never consults or updates the duplicate-detection state.
+            if message.qos == 2:
+                key = message.topic, message.message_id
+                if key in self.delivered:
+                    return False
+            # Logger.write() flushes before the publication is marked as delivered.
+            logger.write(message.topic, message.message_id)
+            if message.qos == 2:
+                self.delivered.add(key)
+            return True
