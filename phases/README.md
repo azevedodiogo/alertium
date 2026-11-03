@@ -13,3 +13,7 @@
 06. [Fiabilidade da fase 2](phase2/01-reliability.md): Janela, filas, retransmissão adaptativa, ACKs e expulsão.
 
 07. [Testes da fase 2](phase2/02-tests.md): Condições, resultados e validação pendente no CORE.
+
+08. [Entregas e validação da fase 3](phase3/01-delivery_and_validation.md): Decisões de QoS 2 e comparação dos registos no fim do ensaio.
+
+09. [Testes da fase 3](phase3/02-tests.md): Deduplicação, fan-out, seletividade e independência sob perdas.
