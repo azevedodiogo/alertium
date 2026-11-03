@@ -7,13 +7,13 @@ from .common.Messages import (
     ControlMessage, Operation, Reason, Role, matches_filter, valid_filter, valid_topic,
 )
 from .common.SubControl import SessionState, SubControl
-from .common.Runtime import Runtime
+from .common.Runtime import POLL_INTERVAL, Runtime
 
 
 class Broker:
     def __init__(self, identifier: str, config: BrokerConfig, runtime: Runtime):
         if config.peers:
-            raise ValueError("Phase 1 supports one broker; peer connections belong to phase 4")
+            raise ValueError("Peer connections belong to phase 4")
         self.identifier = identifier
         self.runtime = runtime
         self.lock = threading.RLock()
@@ -31,17 +31,21 @@ class Broker:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.settimeout(0.1)
         accept_thread: threading.Thread | None = None
+        eviction_thread: threading.Thread | None = None
         try:
             listener.bind((self.config.bind, self.config.control_port))
             listener.listen()
             self.events.start(self._on_event)
             accept_thread = self.runtime.start_thread("broker-accept", lambda: self._accept_loop(listener))
+            eviction_thread = self.runtime.start_thread("broker-eviction", self._eviction_loop)
             self.runtime.wait_until(None)
         finally:
             self.runtime.stop.set()
             listener.close()
             if accept_thread is not None:
                 accept_thread.join()
+            if eviction_thread is not None:
+                eviction_thread.join()
             with self.lock:
                 connections = list(self.connections)
             # Close sessions concurrently so shutdown is bounded independently of client count.
@@ -52,6 +56,16 @@ class Broker:
             for thread in closers:
                 thread.join()
             self.events.close()
+
+    def _eviction_loop(self) -> None:
+        while not self.runtime.stopping():
+            with self.lock:
+                for subscriber in list(self.subscriptions):
+                    if subscriber.state == SessionState.OPEN and subscriber.remote_udp is not None:
+                        if self.events.expire(subscriber.remote_udp, self.config.evict_after):
+                            # Eviction is immediate: no CLOSE handshake with a stalled client.
+                            subscriber.abort()
+            self.runtime.wait(POLL_INTERVAL)
 
     def _accept_loop(self, listener: socket.socket) -> None:
         while not self.runtime.stopping():
@@ -157,7 +171,6 @@ class Broker:
             publication_qos = self.flows.get(publisher, {}).get(message.topic)
             if publication_qos is None:
                 return
-            targets = []
             for subscriber, filters in self.subscriptions.items():
                 if subscriber.state != SessionState.OPEN or subscriber.remote_udp is None:
                     continue
@@ -166,11 +179,7 @@ class Broker:
                     if matches_filter(topic_filter, message.topic)
                 ]
                 if matching:
-                    targets.append((subscriber, subscriber.remote_udp, min(publication_qos, max(matching))))
-        # Shared routing state is protected above; socket I/O runs outside the broker lock.
-        for subscriber, endpoint, qos in targets:
-            if subscriber.state == SessionState.OPEN:
-                self.events.send(
-                    EventKind.DELIVER, endpoint, message.topic, message.message_id, qos, message.payload,
-                )
+                    # Enqueue under the routing lock; a separate thread performs wire sends.
+                    self.events.send(EventKind.DELIVER, subscriber.remote_udp, message.topic, message.message_id, min(publication_qos, max(matching)), message.payload)
+        # Acknowledge only after every local delivery has been accepted into its queue.
         self.events.acknowledge(message, address)
