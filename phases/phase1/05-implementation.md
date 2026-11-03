@@ -30,7 +30,7 @@ O sistema arranca pelo `run.sh`, lê a configuração, estabelece sessões TCP e
 | Subscritor | Sessão, filtros ativos e publicações já registadas em QoS 2. |
 | Broker | Sessões, identificadores, endereços UDP, fluxos, filtros e entregas por confirmar. |
 
-O broker identifica um emissor UDP pelo IP da sessão TCP e pela porta anunciada no `OPEN`. A sessão tem de estar aberta e o fluxo registado antes de aceitar a publicação.
+O broker identifica um emissor UDP pelo IP da sessão TCP e pela porta anunciada no `OPEN`. A sessão tem de estar aberta e o fluxo registado antes de aceitar a publicação. O QoS de `PUBLISH` é obtido desse registo; a flag da mensagem é ignorada. O formato de `FORWARD` é reconhecido, mas as sessões e o encaminhamento entre brokers ficam para a fase 4.
 
 ## Threads e sincronização
 
@@ -80,7 +80,7 @@ Um broker de teste verifica os bytes enviados pelo publicador, anuncia uma porta
 
 Os testes de rede usam loopback. A topologia XML é verificada estruturalmente. A validação inclui identificadores e registos escritos por várias threads, confirmações UDP concorrentes e fecho durante o processamento de uma entrega.
 
-Em 2026-10-27, os **27 testes passaram** em Linux com Python 3.12.3, usando os formatos de cabeçalho definidos nesta fase.
+Em 2026-11-03, os **28 testes passaram** em Linux com Python 3.12.3, incluindo o formato de `FORWARD` e o uso do QoS registado em vez da flag de `PUBLISH`.
 
 A arquitetura pedida para a fase 1 na secção 6 do enunciado está descrita em [01-architecture.md](01-architecture.md) e no estado dos processos acima.
 
