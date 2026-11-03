@@ -18,7 +18,7 @@ def free_port(kind: int) -> int:
         return probe.getsockname()[1]
 
 
-class PhaseOneTests(unittest.TestCase):
+class ProcessHarness(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="tp2-test-")
         self.directory = Path(self.temporary.name)
@@ -49,10 +49,10 @@ class PhaseOneTests(unittest.TestCase):
         self.assertEqual(os.getpgid(process.pid), os.getpgrp())
         return process
 
-    def broker(self, duration=2.5):
+    def broker(self, duration=2.5, evict_after=5):
         return self.start("broker", "broker1", (
             f"bind=127.0.0.1\ncontrol_port={self.control_port}\ndata_port={self.data_port}\n"
-            f"duration={duration}\nevict_after=5\n"
+            f"duration={duration}\nevict_after={evict_after}\n"
         ))
 
     def publisher(self, identifier="pub1", flows=None, start_after=0.35, drain=2):
@@ -80,6 +80,8 @@ class PhaseOneTests(unittest.TestCase):
             self.assertEqual(output, "")
             self.assertEqual(errors, "")
 
+
+class PhaseOneTests(ProcessHarness):
     def test_contract_first_delivery_and_early_drain(self):
         before = time.time_ns() // 1_000_000
         publisher = self.publisher()
