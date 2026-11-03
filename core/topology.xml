@@ -71,18 +71,22 @@
     <link node1="1" node2="2">
       <iface1 id="0" name="eth0" ip4="10.0.11.1" ip4_mask="24" />
       <iface2 id="0" name="eth0" ip4="10.0.11.2" ip4_mask="24" />
+      <options delay="50000" loss="5.0" unidirectional="0" />
     </link>
     <link node1="2" node2="3">
       <iface1 id="1" name="eth1" ip4="10.0.12.1" ip4_mask="24" />
       <iface2 id="0" name="eth0" ip4="10.0.12.2" ip4_mask="24" />
+      <options delay="50000" loss="5.0" unidirectional="0" />
     </link>
     <link node1="3" node2="4">
       <iface1 id="1" name="eth1" ip4="10.0.13.1" ip4_mask="24" />
       <iface2 id="0" name="eth0" ip4="10.0.13.2" ip4_mask="24" />
+      <options delay="50000" loss="5.0" unidirectional="0" />
     </link>
     <link node1="4" node2="1">
       <iface1 id="1" name="eth1" ip4="10.0.14.1" ip4_mask="24" />
       <iface2 id="1" name="eth1" ip4="10.0.14.2" ip4_mask="24" />
+      <options delay="50000" loss="5.0" unidirectional="0" />
     </link>
     <link node1="1" node2="5">
       <iface1 id="2" name="eth2" ip4="10.0.1.1" ip4_mask="24" />

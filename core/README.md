@@ -4,6 +4,8 @@ O ficheiro `topology.xml` representa a topologia da secção 5.1: quatro routers
 
 O formato segue o [leitor XML do CORE 7.5.2](https://github.com/coreemu/core/blob/release-7.5.2/daemon/core/xml/corexml.py). A topologia ainda não foi executada no CORE neste ambiente.
 
+As quatro ligações entre routers estão configuradas para testes da fase 2: **5% de perdas e 50 ms de atraso por ligação, nos dois sentidos**. No XML, o atraso é indicado em microssegundos (`delay="50000"`) e a perda em percentagem (`loss="5.0"`). Para repetir a validação da fase 1 sem perdas nem atraso, colocar estes dois valores a `0`.
+
 O CORE será executado em Docker. Montar o repositório numa pasta acessível dentro do contentor; os caminhos abaixo referem-se a essa pasta, não ao caminho no computador anfitrião. Guardar também os resultados numa pasta montada para os preservar fora do contentor.
 
 1. Abrir `topology.xml` na GUI do CORE e iniciar a sessão.
@@ -21,6 +23,10 @@ O CORE será executado em Docker. Montar o repositório numa pasta acessível de
 /caminho/TP2/run.sh publisher --id pub1 --config /caminho/TP2/core/publisher.conf
 ```
 
-Os registos são `/tmp/tp2-pub1.log` e `/tmp/tp2-sub1.log`, nos respetivos nós. Devem conter dez publicações com os mesmos pares tópico/identificador.
+Os registos são `/tmp/tp2-pub1.log` e `/tmp/tp2-sub1.log`, nos respetivos nós. O publicador gera 200 publicações G1 a 20/s, após esperar 2 s pela preparação das subscrições. Continua a transmitir pendentes até 10 s após a última publicação; termina antes se tudo estiver confirmado. O subscritor dura 25 s e o broker 30 s, contados desde os respetivos arranques.
 
-Uma captura na ligação r1–r2 deve mostrar a aceitação de `OPEN` antes do primeiro datagrama EventCast de cada cliente, as publicações, as entregas e os ACKs. O filtro `tcp.port == 7310 || udp.port == 7311` seleciona o tráfego dos protocolos com estas configurações. Na fase 1, manter as ligações sem perdas. Guardar a captura e os dois registos depois de executar este teste.
+Todas as publicações devem chegar ao subscritor ativo dentro desses prazos. Comparar os pares tópico/identificador; em QoS 1, a perda de ACKs pode causar registos repetidos. As regras de retransmissão e expulsão estão na [fase 2](../phases/phase2/01-reliability.md).
+
+Para testar a expulsão, parar o processo ou grupo de processos do subscritor com `SIGSTOP` e retomar com `SIGCONT`. Uma pausa de 2 s deve permitir recuperar; uma de 7 s, havendo entregas pendentes, deve causar expulsão, pois `evict_after=5`. Preparar o comando de retoma num terminal separado e confirmar que o PID ou grupo escolhido é apenas o do subscritor.
+
+Uma captura na ligação r1–r2 deve mostrar a aceitação de `OPEN` antes do primeiro datagrama EventCast de cada cliente, as publicações, as entregas e os ACKs. O filtro `tcp.port == 7310 || udp.port == 7311` seleciona o tráfego dos protocolos com estas configurações. Guardar a captura e os dois registos depois de executar este teste.
