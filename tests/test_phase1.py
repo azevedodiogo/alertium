@@ -135,7 +135,7 @@ class PhaseOneTests(unittest.TestCase):
                 publication, address = data.recvfrom(65535)
                 self.assertEqual(address[1], int.from_bytes(opening[-2:], "big"))
                 self.assertEqual(publication, (
-                    b"\x20\x00\x00\x00\x01\x00\x00\x00\x01"
+                    b"\x00\x00\x00\x00\x01\x00\x00\x00\x01"
                     + len(topic).to_bytes(2, "big") + b"\x00\x07" + topic + b"value=1"
                 ))
                 data.sendto(b"\x80" + publication[1:5], address)

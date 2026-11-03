@@ -154,7 +154,8 @@ class Broker:
             publisher = self.endpoints.get(address)
             if message.kind != EventKind.PUBLISH or publisher is None or publisher.state != SessionState.OPEN:
                 return
-            if self.flows.get(publisher, {}).get(message.topic) != message.qos:
+            publication_qos = self.flows.get(publisher, {}).get(message.topic)
+            if publication_qos is None:
                 return
             targets = []
             for subscriber, filters in self.subscriptions.items():
@@ -165,7 +166,7 @@ class Broker:
                     if matches_filter(topic_filter, message.topic)
                 ]
                 if matching:
-                    targets.append((subscriber, subscriber.remote_udp, min(message.qos, max(matching))))
+                    targets.append((subscriber, subscriber.remote_udp, min(publication_qos, max(matching))))
         # Shared routing state is protected above; socket I/O runs outside the broker lock.
         for subscriber, endpoint, qos in targets:
             if subscriber.state == SessionState.OPEN:

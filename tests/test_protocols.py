@@ -1,13 +1,16 @@
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 import socket
 import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import Mock
 import xml.etree.ElementTree as ET
 
 from src.common.Config import read_config
+from src.Broker import Broker
 from src.common.EventCast import EventCast, EventKind, EventMessage, decode_event, encode_event
 from src.common.Logger import Logger
 from src.common.Messages import (
@@ -18,6 +21,34 @@ from src.common.SubControl import SessionState, SubControl
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_broker_uses_registered_qos_instead_of_the_publish_flag(self):
+        broker = object.__new__(Broker)
+        broker.lock = threading.RLock()
+        broker.events = Mock()
+        publisher = Mock(state=SessionState.OPEN)
+        subscriber = Mock(state=SessionState.OPEN, remote_udp=("127.0.0.1", 40002))
+        address = ("127.0.0.1", 40001)
+        topic = "north/station7/temperature"
+        broker.endpoints = {address: publisher}
+        broker.subscriptions = {subscriber: {"north/*": 1, "north/station7/*": 2}}
+        for registered_qos in (1, 2):
+            for wire_flag in (0, 1):
+                with self.subTest(registered_qos=registered_qos, wire_flag=wire_flag):
+                    broker.flows = {publisher: {topic: registered_qos}}
+                    broker.events.reset_mock()
+                    data = encode_event(EventMessage(EventKind.PUBLISH, 17, 42, 1, topic, b"value=42"))
+                    message = decode_event(bytes([wire_flag << 5]) + data[1:])
+                    broker._on_event(message, address)
+                    broker.events.send.assert_called_once_with(
+                        EventKind.DELIVER, subscriber.remote_udp, topic, 42, registered_qos, b"value=42",
+                    )
+                    broker.events.acknowledge.assert_called_once_with(message, address)
+        broker.flows = {publisher: {}}
+        broker.events.reset_mock()
+        broker._on_event(message, address)
+        broker.events.send.assert_not_called()
+        broker.events.acknowledge.assert_not_called()
+
     def test_control_bytes_follow_the_agreed_layout(self):
         subscribe = ControlMessage(Operation.SUBSCRIBE, Function.REQUEST, Role.SUBSCRIBER, "north/*", qos=2)
         expected = b"\x83\x00\x07north/*"
@@ -107,8 +138,9 @@ class ProtocolTests(unittest.TestCase):
 
     def test_eventcast_control_byte_and_utf8_byte_lengths(self):
         for kind, qos, header in (
-            (EventKind.PUBLISH, 1, 0x00), (EventKind.PUBLISH, 2, 0x20),
+            (EventKind.PUBLISH, 1, 0x00), (EventKind.PUBLISH, 2, 0x00),
             (EventKind.DELIVER, 1, 0x40), (EventKind.DELIVER, 2, 0x60),
+            (EventKind.FORWARD, 1, 0xC0), (EventKind.FORWARD, 2, 0xE0),
         ):
             with self.subTest(kind=kind, qos=qos):
                 message = EventMessage(kind, 1, 2, qos, "região/estação/temperatura", b"\x00\xff")
@@ -116,7 +148,10 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(data[0], header)
                 self.assertEqual(int.from_bytes(data[9:11], "big"), len(message.topic.encode("utf-8")))
                 self.assertEqual(int.from_bytes(data[11:13], "big"), 2)
-                self.assertEqual(decode_event(data), message)
+                expected = replace(message, qos=1) if kind == EventKind.PUBLISH else message
+                self.assertEqual(decode_event(data), expected)
+                if kind == EventKind.PUBLISH:
+                    self.assertEqual(decode_event(bytes([data[0] | 0x20]) + data[1:]), expected)
                 for length in range(len(data)):
                     with self.assertRaises(ProtocolError):
                         decode_event(data[:length])
@@ -126,7 +161,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_eventcast_rejects_reserved_fields_and_invalid_identifiers(self):
         data = encode_event(EventMessage(EventKind.PUBLISH, 1, 2, 1, "north/station7/temperature", b"value=1"))
-        for mask in (1, 2, 4, 8, 16, 0xC0):
+        for mask in (1, 2, 4, 8, 16):
             with self.subTest(mask=mask), self.assertRaises(ProtocolError):
                 decode_event(bytes([mask]) + data[1:])
         for transmission_id, message_id in ((0, 1), (1, 0), (2 ** 32, 1), (1, 2 ** 32)):
@@ -144,7 +179,7 @@ class ProtocolTests(unittest.TestCase):
         maximum = 2 ** 32 - 1
         topic = "north/station7/temperature"
         payload = b"x" * (65507 - 13 - len(topic))
-        message = EventMessage(EventKind.PUBLISH, maximum, maximum, 2, topic, payload)
+        message = EventMessage(EventKind.FORWARD, maximum, maximum, 2, topic, payload)
         self.assertEqual(decode_event(encode_event(message)), message)
         with self.assertRaises(ProtocolError):
             encode_event(EventMessage(EventKind.PUBLISH, 1, 1, 1, topic, payload + b"x"))

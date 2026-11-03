@@ -14,6 +14,7 @@ class EventKind(IntEnum):
     PUBLISH = 0
     DELIVER = 1
     ACK = 2
+    FORWARD = 3
 
 
 @dataclass(frozen=True)
@@ -44,8 +45,10 @@ def encode_event(message: EventMessage) -> bytes:
         raise ProtocolError("Publication ID must be a nonzero 32-bit integer")
     if len(topic) > 65535 or len(message.payload) > 65535:
         raise ProtocolError("EventCast field exceeds its length limit")
+    if kind in (EventKind.DELIVER, EventKind.FORWARD):
+        header |= (message.qos - 1) << 5
     data = b"".join((
-        bytes([header | ((message.qos - 1) << 5)]), transmission, message.message_id.to_bytes(4, "big"),
+        bytes([header]), transmission, message.message_id.to_bytes(4, "big"),
         len(topic).to_bytes(2, "big"), len(message.payload).to_bytes(2, "big"), topic, message.payload,
     ))
     if len(data) > 65507:
@@ -70,7 +73,8 @@ def decode_event(data: bytes) -> EventMessage:
         return EventMessage(kind, int.from_bytes(data[1:5], "big"))
     if len(data) < 13:
         raise ProtocolError("Truncated EventCast header")
-    qos = 1 + ((data[0] >> 5) & 1)
+    # PUBLISH obtains its effective QoS from the registered flow, not this bit.
+    qos = 1 + ((data[0] >> 5) & 1) if kind != EventKind.PUBLISH else 1
     transmission_id = int.from_bytes(data[1:5], "big")
     message_id = int.from_bytes(data[5:9], "big")
     topic_length = int.from_bytes(data[9:11], "big")
