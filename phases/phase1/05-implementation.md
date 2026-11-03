@@ -14,7 +14,7 @@ O sistema arranca pelo `run.sh`, lê a configuração, estabelece sessões TCP e
 | Estado guardado em memória | A fase 1 não exige persistência das sessões. |
 | Porta UDP dos clientes atribuída pelo sistema e anunciada no `OPEN` | Evitar conflitos e permitir ao broker responder pelo EventCast. |
 | Identificador de publicação sequencial por publicador | Obter identificadores únicos entre os seus fluxos e preservá-los no encaminhamento. |
-| Identificadores EventCast de 4 bytes, sem reutilização durante a execução | Manter os campos compactos e impedir colisões com publicações ou confirmações antigas. O tratamento definitivo do esgotamento fica por definir. |
+| Identificadores EventCast de 4 bytes, sem reutilização durante a execução | Manter os campos compactos e impedir colisões com publicações ou confirmações antigas. Não é exigido recuperar do esgotamento dos identificadores; mantém-se a proteção que impede ultrapassar o limite. |
 | Conteúdo sintético `value=<identificador>` | Exercer o transporte sem depender de sensores ou bibliotecas. |
 | Um envio por subscritor, com o maior QoS dos filtros correspondentes limitado pelo QoS do fluxo | Evitar cópias causadas por filtros sobrepostos. |
 | Deduplicação apenas nas entregas com QoS 2 | Preservar os registos repetidos exigidos por G1. Não substitui a retransmissão necessária sob perdas. |
@@ -43,14 +43,29 @@ O broker identifica um emissor UDP pelo IP da sessão TCP e pela porta anunciada
 
 ## Configuração e execução
 
+O contrato de execução é `./run.sh <broker|publisher|subscriber> --id <id> --config <caminho absoluto>`. O script pode ser invocado por caminho absoluto a partir de qualquer diretoria.
+
+A configuração usa `chave = valor`, com comentários iniciados por `#`. As chaves obrigatórias não têm valores por omissão e as entradas repetidas formam listas. O caminho `log` também tem de ser absoluto e a sua diretoria já deve existir.
+
 - `duration` e `at` contam desde o início do processo. `start_after` conta desde a aceitação da sessão.
 - Os fluxos publicam independentemente à taxa `rate`, até atingir `count`.
 - Depois da última publicação, o publicador espera confirmações até ao máximo de `drain`. Termina antes quando todas chegam.
 - As entradas `at` são executadas por instante, preservando a ordem do ficheiro em caso de empate.
 - Subscrições iniciais repetidas usam o maior QoS. Um `SUBSCRIBE` posterior atualiza o QoS para futuras entregas.
+- As entregas já pendentes mantêm o QoS original; atualizar uma subscrição não altera o QoS dessas entregas.
 - Ao cancelar, o broker remove entregas pendentes sem correspondência nos filtros restantes. O subscritor também descarta datagramas atrasados sem interesse ativo.
 - Retirar um fluxo ou fechar o publicador não elimina as entregas já aceites pelo broker para os subscritores.
-- Um registo repetido com o mesmo QoS é aceite. Alterar o QoS de um fluxo registado é recusado. Retirar um fluxo ou filtro já ausente é aceite.
+- Um registo repetido com o mesmo QoS é aceite. Alterar o QoS de um fluxo registado é recusado; é necessário `UNREGISTER` antes de voltar a registar com outro QoS. Retirar um fluxo ou filtro já ausente é aceite.
+
+## Registos
+
+Publicador e subscritor escrevem uma linha por publicação ou entrega:
+
+```text
+<timestamp_ms> <id> <topico> <message_id>
+```
+
+`timestamp_ms` é o tempo Unix em milissegundos; `id` é o argumento `--id` de quem escreve. O tópico e o identificador de publicação mantêm-se entre as duas pontas. Cada linha é imediatamente escrita com flush. O broker não produz ficheiro de registo.
 
 ## Prazos e término
 
@@ -84,7 +99,7 @@ Em 2026-11-03, os **28 testes passaram** em Linux com Python 3.12.3, incluindo o
 
 A arquitetura pedida para a fase 1 na secção 6 do enunciado está descrita em [01-architecture.md](01-architecture.md) e no estado dos processos acima.
 
-A topologia e as configurações para a VM estão em [core](../../core/README.md). A validação real no CORE e a captura de rede permanecem pendentes: o CORE não está instalado neste ambiente.
+A topologia e as configurações estão em [core](../../core/README.md). O teste planeado usa o CORE em Docker. A validação real no CORE e a captura de rede permanecem pendentes: o CORE não está instalado neste ambiente.
 
 ## Limites desta fase
 
@@ -92,3 +107,8 @@ A topologia e as configurações para a VM estão em [core](../../core/README.md
 - `evict_after` é lido e validado. A expulsão por ausência de ACKs será implementada na fase 2.
 - `peer` é lido. Configurações com vizinhos são recusadas explicitamente até à fase 4.
 - Os resultados locais não demonstram ainda fiabilidade sob perdas nem concluem as fases 2 a 4.
+
+## Melhorias futuras
+
+- Implementar persistência apenas depois de concluir e validar os requisitos obrigatórios das quatro fases, conforme a orientação do professor.
+- Usar Streamlit para apresentar gráficos de perdas e outros resultados dos testes, conforme a preferência do professor. A ferramenta de análise será separada do broker, publicador e subscritor, que continuam sem interface.

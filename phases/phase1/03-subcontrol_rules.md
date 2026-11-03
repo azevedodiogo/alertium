@@ -1,6 +1,6 @@
 # Regras do SubControl
 
-Define o funcionamento das sessões e das operações descritas no [cabeçalho](02-subcontrol_header.md). Nesta fase, assumimos um único broker, pedidos válidos e aceites e ausência de falhas.
+Descreve os fluxos normais das operações definidas no [cabeçalho](02-subcontrol_header.md), com um único broker e pedidos válidos e aceites. As regras de falha e os prazos da implementação estão no [05](05-implementation.md).
 
 ## Estados da sessão
 
@@ -21,6 +21,8 @@ Cada participante mantém o seu estado por ligação. Uma ligação TCP pode exi
 4. O cliente recebe a confirmação e passa para `OPEN`.
 
 O `OPEN` troca identificadores e portas UDP. O IP é obtido pelo socket TCP e a identidade fica associada à sessão. O cliente só usa EventCast depois de receber a aceitação.
+
+O broker recusa um ID que já esteja em uso por outra sessão ativa ou que coincida com o seu próprio ID. O fecho liberta o ID para uma nova sessão; não existe reconexão automática.
 
 ## Fecho
 

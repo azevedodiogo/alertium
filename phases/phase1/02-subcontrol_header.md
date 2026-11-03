@@ -4,7 +4,7 @@ O SubControl gere as sessões e as operações de controlo sobre TCP, tanto entr
 
 ## Cabeçalho
 
-Cada mensagem começa por um byte de controlo:
+Cada mensagem começa por um byte de controlo, apresentado dos bits mais significativos para os menos significativos:
 
 | Tipo   | Ação  | Função   | Emissor | QoS       |
 | ------ | ----- | -------- | ------- | --------- |
@@ -64,7 +64,9 @@ O último bit indica a garantia de entrega: `0` corresponde a QoS 1 (aceita repe
 
 Seguem o byte de controlo pela ordem indicada nas tabelas. `N` representa o tamanho do texto em bytes UTF-8.
 
-Comprimentos e portas ocupam **2 bytes, big-endian**. Os textos não têm terminador NUL.
+Comprimentos e portas ocupam **2 bytes sem sinal, big-endian**. Os textos não têm terminador NUL. O comprimento máximo de um texto é 65 535 bytes e as portas válidas vão de 1 a 65 535.
+
+O ID é o argumento `--id` do participante, por exemplo `pub1` ou `broker1`. É texto de tamanho variável, não o identificador de uma publicação nem o PID do sistema operativo.
 
 ### Pedidos
 
@@ -80,8 +82,8 @@ Comprimentos e portas ocupam **2 bytes, big-endian**. Os textos não têm termin
 | `WITHDRAW` | Comprimento filtro + filtro | N + 2 bytes |
 
 `REGISTER` e `UNREGISTER` são pedidos do publicador.
-`SUBSCRIBE` e `UNSUBSCRIBE`, são pedidos do subscritor.
-`ANNOUNCE` e `WITHDRAW`, são pedidos do broker.
+`SUBSCRIBE` e `UNSUBSCRIBE` são pedidos do subscritor.
+`ANNOUNCE` e `WITHDRAW` são pedidos do broker, previstos para a fase 4 e ainda não aceites na fase 1.
 
 ### Respostas
 
@@ -108,6 +110,8 @@ A resposta mantém o tipo e a ação do pedido.
 ## Notas
 
 - Não existe comprimento geral: o formato de cada mensagem permite determinar onde termina. O tamanho total é **1 byte + campos específicos**.
+- A função é considerada antes da operação: uma negação tem sempre um byte de motivo; um sucesso só tem campos adicionais no caso de `OPEN`.
+- O TCP pode entregar parte de uma mensagem ou várias de uma vez. A implementação acumula os bytes, espera quando a mensagem está incompleta e conserva os bytes seguintes para interpretar a próxima mensagem.
 - `UNREGISTER` é opcional no enunciado. `ANNOUNCE` e `WITHDRAW` permitem propagar interesses entre brokers.
 
 Os estados, fluxos e prazos estão descritos nas [regras do SubControl](03-subcontrol_rules.md).

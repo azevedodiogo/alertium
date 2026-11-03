@@ -12,9 +12,9 @@ Os módulos de `src/` têm as seguintes responsabilidades:
 | `Publisher.py` | Gerar e enviar as publicações definidas na configuração. |
 | `Subscriber.py` | Gerir subscrições e receber e registar entregas. |
 | `common/Config.py` | Ler e validar os ficheiros de configuração. |
-| `common/Messages.py` | Definir as mensagens e codificar e descodificar os seus campos binários. |
+| `common/Messages.py` | Definir os campos comuns, validar tópicos e filtros e codificar e descodificar mensagens SubControl. |
 | `common/SubControl.py` | Gerir as sessões, a comunicação de controlo sobre TCP e os prazos de resposta. |
-| `common/EventCast.py` | Transportar publicações e confirmações sobre UDP; as retransmissões ficam para a fase 2. |
+| `common/EventCast.py` | Codificar e descodificar mensagens EventCast e transportar publicações e confirmações sobre UDP; as retransmissões ficam para a fase 2. |
 | `common/Logger.py` | Escrever os registos no formato obrigatório, com flush por linha. |
 | `common/Runtime.py` | Coordenar a paragem, supervisionar as threads e aguardar o seu término. |
 

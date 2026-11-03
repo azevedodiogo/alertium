@@ -1,10 +1,10 @@
 # Protocolo EventCast
 
-Transporta publicações e entregas por UDP. Cada datagrama contém uma mensagem completa, com cabeçalho binário e conteúdo sintético.
+Transporta publicações e entregas por UDP. Cada datagrama contém uma mensagem completa, com cabeçalho binário e conteúdo opaco. Nesta implementação, o conteúdo é sintético.
 
 ## Cabeçalho de controlo
 
-Cada mensagem começa por um byte de controlo:
+Cada mensagem começa por um byte de controlo, apresentado dos bits mais significativos para os menos significativos:
 
 | Tipo | QoS | Reservado |
 | ---- | --- | --------- |
@@ -28,9 +28,11 @@ Cada mensagem começa por um byte de controlo:
 - `FORWARD`: a flag indica a garantia da transmissão entre brokers. O cálculo dessa garantia fica para a fase 4.
 - `ACK`: a flag é enviada a `0` e ignorada; o identificador de transmissão permite consultar o QoS guardado pelo emissor.
 
+O QoS de `DELIVER` é `min(QoS do fluxo, max(QoS dos filtros correspondentes))`. Filtros sobrepostos originam uma só entrega por subscritor. Em QoS 1, publicações repetidas são registadas novamente; em QoS 2, o subscritor elimina repetições.
+
 ### Reservado
 
-Os cinco bits reservados são enviados a `0`.
+Os cinco bits reservados são enviados a `0`. Datagramas com algum desses bits a `1` são descartados.
 
 ## Publicações, entregas e encaminhamentos
 
@@ -48,7 +50,7 @@ Os cinco bits reservados são enviados a `0`.
 
 O total é **13 + N + M bytes**, limitado a 65 507 bytes para caber num datagrama UDP/IPv4. Os inteiros usam big-endian e os comprimentos contam bytes.
 
-O identificador de publicação mantém-se do publicador ao subscritor. O identificador de transmissão é atribuído pelo emissor de cada salto. Ambos começam em `1` e aumentam até `4 294 967 295`. Provisoriamente, se esgotarem o campo, o processo termina em vez de reutilizar identificadores. O mecanismo para continuar após o esgotamento fica por definir.
+O identificador de publicação é atribuído pelo publicador e mantém-se até ao subscritor. O par tópico/identificador de publicação permite comparar os registos e detetar repetições. O identificador de transmissão é atribuído pelo emissor de cada salto e associa o envio ao respetivo ACK. Ambos começam em `1` e aumentam até `4 294 967 295`. Se esgotarem o campo, o processo termina em vez de reutilizar identificadores. Não é exigido implementar um mecanismo para continuar após o esgotamento.
 
 No `FORWARD`, o broker preserva o identificador da publicação original e atribui um novo identificador de transmissão para o salto seguinte.
 
@@ -59,7 +61,7 @@ No `FORWARD`, o broker preserva o identificador da publicação original e atrib
 | Controlo (tipo `ACK`) | 1 byte |
 | Identificador de transmissão confirmado | 4 bytes |
 
-O total é **5 bytes**. Uma confirmação só é aceite do endereço e porta associados à transmissão pendente.
+O total é **5 bytes**. Uma confirmação só remove uma transmissão pendente se o identificador corresponder e chegar do endereço e porta esperados. ACKs sem correspondência são ignorados.
 
 O broker confirma depois de encaminhar para os interessados locais. O subscritor confirma depois de tratar a entrega e, quando aplicável, escrever o registo. Um ACK é local ao salto e não prova entrega de ponta a ponta.
 
