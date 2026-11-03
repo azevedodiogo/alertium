@@ -84,7 +84,7 @@ Em 2026-10-27, os **27 testes passaram** em Linux com Python 3.12.3, usando os f
 
 A arquitetura pedida para a fase 1 na secção 6 do enunciado está descrita em [01-architecture.md](01-architecture.md) e no estado dos processos acima.
 
-A topologia e as configurações para a VM estão em [examples/core](../../examples/core/README.md). A validação real no CORE e a captura de rede permanecem pendentes: o CORE não está instalado neste ambiente.
+A topologia e as configurações para a VM estão em [core](../../core/README.md). A validação real no CORE e a captura de rede permanecem pendentes: o CORE não está instalado neste ambiente.
 
 ## Limites desta fase
 

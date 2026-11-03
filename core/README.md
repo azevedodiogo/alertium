@@ -10,13 +10,13 @@ O formato segue o [leitor XML do CORE 7.5.2](https://github.com/coreemu/core/blo
 
 ```sh
 # broker1
-/caminho/TP2/run.sh broker --id broker1 --config /caminho/TP2/examples/core/broker.conf
+/caminho/TP2/run.sh broker --id broker1 --config /caminho/TP2/core/broker.conf
 
 # sub1
-/caminho/TP2/run.sh subscriber --id sub1 --config /caminho/TP2/examples/core/subscriber.conf
+/caminho/TP2/run.sh subscriber --id sub1 --config /caminho/TP2/core/subscriber.conf
 
 # pub1, logo após iniciar o subscritor
-/caminho/TP2/run.sh publisher --id pub1 --config /caminho/TP2/examples/core/publisher.conf
+/caminho/TP2/run.sh publisher --id pub1 --config /caminho/TP2/core/publisher.conf
 ```
 
 Os registos são `/tmp/tp2-pub1.log` e `/tmp/tp2-sub1.log`, nos respetivos nós. Devem conter dez publicações com os mesmos pares tópico/identificador.

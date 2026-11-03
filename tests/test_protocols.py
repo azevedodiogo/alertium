@@ -347,7 +347,7 @@ class SessionTests(unittest.TestCase):
 
 class CoreTopologyTests(unittest.TestCase):
     def test_topology_matches_the_assignment_addresses_and_links(self):
-        path = Path(__file__).resolve().parents[1] / "examples/core/topology.xml"
+        path = Path(__file__).resolve().parents[1] / "core/topology.xml"
         root = ET.parse(path).getroot()
         nodes = {node.get("id"): node for section in ("devices", "networks") for node in root.find(section)}
         self.assertEqual(len(nodes), 21)

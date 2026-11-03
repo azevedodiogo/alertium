@@ -4,21 +4,7 @@ Implementação da fase 1: um broker, sessões SubControl/TCP e publicações Ev
 
 ## Executar
 
-Na raiz do projeto, abrir três terminais e executar os comandos pela ordem indicada:
-
-```sh
-./run.sh broker --id broker1 --config "$PWD/examples/phase1/broker.conf"
-```
-
-```sh
-./run.sh subscriber --id sub1 --config "$PWD/examples/phase1/subscriber.conf"
-```
-
-```sh
-./run.sh publisher --id pub1 --config "$PWD/examples/phase1/publisher.conf"
-```
-
-Iniciar os clientes logo após o broker. O exemplo publica cinco leituras. Os processos terminam automaticamente e escrevem `/tmp/tp2-pub1.log` e `/tmp/tp2-sub1.log`.
+Executar os três papéis nos respetivos nós da topologia CORE, seguindo as [instruções e configurações](core/README.md). O exemplo publica dez leituras.
 
 O `run.sh` pode ser invocado por caminho absoluto a partir de outra diretoria. O caminho passado a `--config` e o caminho `log` devem ser absolutos.
 
@@ -28,7 +14,7 @@ O `run.sh` pode ser invocado por caminho absoluto a partir de outra diretoria. O
 python3 -B -m unittest discover -s tests -v
 ```
 
-Os testes usam apenas sockets locais e processos temporários. A topologia e as instruções para a VM estão em [examples/core](examples/core/README.md).
+Os testes automáticos usam apenas sockets locais e processos temporários. A validação na rede do enunciado é feita no CORE.
 
 ## Documentação
 
