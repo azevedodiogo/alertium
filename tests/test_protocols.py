@@ -222,9 +222,7 @@ class SessionTests(unittest.TestCase):
     def test_drain_stops_at_its_deadline_without_an_ack(self):
         events = EventCast()
         try:
-            message = EventMessage(EventKind.PUBLISH, 1, 1, 1, "north/station7/temperature", b"value=1")
-            events.pending[1] = message, ("127.0.0.1", 40001)
-            events.drained.clear()
+            events.send(EventKind.PUBLISH, ("127.0.0.1", 40001), "north/station7/temperature", 1, 1, b"value=1")
             before = time.monotonic()
             events.drain(0.02)
             self.assertLess(time.monotonic() - before, 0.5)
@@ -301,7 +299,7 @@ class SessionTests(unittest.TestCase):
             with ThreadPoolExecutor(max_workers=4) as workers:
                 list(workers.map(publish, range(4)))
             self.assertEqual(set(events.pending), set(range(1, 201)))
-            self.assertEqual(len({entry[0].message_id for entry in events.pending.values()}), 200)
+            self.assertEqual(len({entry.message.message_id for entry in events.pending.values()}), 200)
         finally:
             events.close()
             sink.close()

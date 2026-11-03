@@ -1,5 +1,7 @@
+from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import errno
 from enum import IntEnum
 import socket
 import threading
@@ -90,6 +92,48 @@ def decode_event(data: bytes) -> EventMessage:
     return EventMessage(kind, transmission_id, message_id, qos, topic, data[13 + topic_length:])
 
 
+WINDOW_SIZE = 32
+INITIAL_RTO = 1.0
+MIN_RTO = 0.2
+MAX_RTO = 2.0
+CLOCK_GRANULARITY = 0.001
+
+
+@dataclass
+class RtoEstimator:
+    srtt: float | None = None
+    rttvar: float = 0.0
+    rto: float = INITIAL_RTO
+
+    def observe(self, sample: float) -> None:
+        sample = max(sample, CLOCK_GRANULARITY)
+        if self.srtt is None:
+            self.srtt = sample
+            self.rttvar = sample / 2
+        else:
+            self.rttvar = 0.75 * self.rttvar + 0.25 * abs(self.srtt - sample)
+            self.srtt = 0.875 * self.srtt + 0.125 * sample
+        self.rto = min(MAX_RTO, max(MIN_RTO, self.srtt + max(CLOCK_GRANULARITY, 4 * self.rttvar)))
+
+
+@dataclass
+class PendingTransmission:
+    message: EventMessage
+    address: Endpoint
+    data: bytes
+    attempts: int = 0
+    sent_at: float = 0.0
+    due_at: float = 0.0
+    timeout: float = INITIAL_RTO
+
+
+@dataclass
+class Outbox:
+    queued: deque[int] = field(default_factory=deque)
+    inflight: set[int] = field(default_factory=set)
+    estimator: RtoEstimator = field(default_factory=RtoEstimator)
+    last_progress: float | None = None
+
 
 class EventCast:
     def __init__(self, bind: Endpoint = ("0.0.0.0", 0), runtime: Runtime | None = None):
@@ -99,21 +143,33 @@ class EventCast:
         self.socket.settimeout(0.1)
         self.port = self.socket.getsockname()[1]
         self.lock = threading.RLock()
-        self.pending: dict[int, tuple[EventMessage, Endpoint]] = {}
+        self.changed = threading.Condition(self.lock)
+        self.pending: dict[int, PendingTransmission] = {}
+        self.outboxes: dict[Endpoint, Outbox] = {}
         self.drained = threading.Event()
         self.drained.set()
         self.closed = threading.Event()
         self.next_transmission_id = 1
         self.thread: threading.Thread | None = None
+        self.sender_thread: threading.Thread | None = None
 
     def start(self, handler: Callable[[EventMessage, Endpoint], None]) -> None:
-        self.thread = self.runtime.start_thread(f"eventcast-{self.port}", lambda: self._receive_loop(handler))
+        self.thread = self.runtime.start_thread(f"eventcast-receive-{self.port}", lambda: self._receive_loop(handler))
+        self.sender_thread = self.runtime.start_thread(f"eventcast-send-{self.port}", self._send_loop)
+
+    def _send_datagram(self, data: bytes, address: Endpoint) -> None:
+        try:
+            self.socket.sendto(data, address)
+        except OSError as exc:
+            # Temporary network failures are recovered by the application timer.
+            if not isinstance(exc, socket.timeout) and exc.errno not in (errno.ECONNREFUSED, errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ENOBUFS):
+                raise
 
     def _receive_loop(self, handler: Callable[[EventMessage, Endpoint], None]) -> None:
         while not self.closed.is_set():
             try:
                 data, address = self.socket.recvfrom(65535)
-            except socket.timeout:
+            except (socket.timeout, ConnectionRefusedError):
                 continue
             except OSError:
                 if self.closed.is_set():
@@ -124,19 +180,60 @@ class EventCast:
             except ProtocolError:
                 continue
             if message.kind == EventKind.ACK:
-                with self.lock:
-                    pending = self.pending.get(message.transmission_id)
-                    if pending is not None and pending[1] == address:
-                        del self.pending[message.transmission_id]
-                        if not self.pending:
-                            self.drained.set()
+                self._acknowledged(message.transmission_id, address)
             else:
                 # Application callbacks may take their own locks.
                 handler(message, address)
 
-    def send(self, kind: EventKind, address: Endpoint, topic: str, message_id: int,
-             qos: int, payload: bytes) -> None:
-        with self.lock:
+    def _acknowledged(self, transmission_id: int, address: Endpoint) -> None:
+        with self.changed:
+            pending = self.pending.get(transmission_id)
+            if pending is None or pending.address != address or pending.attempts == 0:
+                return
+            now = time.monotonic()
+            outbox = self.outboxes[address]
+            # Karn's rule: an ACK after retransmission has an ambiguous RTT.
+            if pending.attempts == 1:
+                outbox.estimator.observe(now - pending.sent_at)
+            del self.pending[transmission_id]
+            outbox.inflight.remove(transmission_id)
+            outbox.last_progress = now if outbox.inflight or outbox.queued else None
+            if not self.pending:
+                self.drained.set()
+            self.changed.notify_all()
+
+    def _transmit(self, pending: PendingTransmission, outbox: Outbox) -> None:
+        # Called with the state lock so cancellation cannot race a wire send.
+        now = time.monotonic()
+        pending.timeout = outbox.estimator.rto if pending.attempts == 0 else min(MAX_RTO, pending.timeout * 2)
+        pending.attempts += 1
+        pending.sent_at = now
+        pending.due_at = now + pending.timeout
+        self._send_datagram(pending.data, pending.address)
+
+    def _send_loop(self) -> None:
+        with self.changed:
+            while not self.closed.is_set() and not self.runtime.stopping():
+                now = time.monotonic()
+                next_due = now + POLL_INTERVAL
+                for outbox in self.outboxes.values():
+                    for transmission_id in tuple(outbox.inflight):
+                        pending = self.pending[transmission_id]
+                        if pending.due_at <= now:
+                            self._transmit(pending, outbox)
+                        next_due = min(next_due, pending.due_at)
+                    while outbox.queued and len(outbox.inflight) < WINDOW_SIZE:
+                        transmission_id = outbox.queued.popleft()
+                        outbox.inflight.add(transmission_id)
+                        pending = self.pending[transmission_id]
+                        self._transmit(pending, outbox)
+                        next_due = min(next_due, pending.due_at)
+                self.changed.wait(max(0.0, next_due - time.monotonic()))
+
+    def send(self, kind: EventKind, address: Endpoint, topic: str, message_id: int, qos: int, payload: bytes) -> None:
+        if kind == EventKind.ACK:
+            raise ProtocolError("Use acknowledge() to send an ACK")
+        with self.changed:
             if self.closed.is_set():
                 raise ConnectionError("EventCast socket is closed")
             if self.next_transmission_id >= 2 ** 32:
@@ -144,29 +241,45 @@ class EventCast:
             message = EventMessage(kind, self.next_transmission_id, message_id, qos, topic, payload)
             data = encode_event(message)
             self.next_transmission_id += 1
-            self.pending[message.transmission_id] = message, address
+            self.pending[message.transmission_id] = PendingTransmission(message, address, data)
+            outbox = self.outboxes.setdefault(address, Outbox())
+            if outbox.last_progress is None:
+                outbox.last_progress = time.monotonic()
+            outbox.queued.append(message.transmission_id)
             self.drained.clear()
-        try:
-            self.socket.sendto(data, address)
-        except OSError:
-            with self.lock:
-                self.pending.pop(message.transmission_id, None)
-                if not self.pending:
-                    self.drained.set()
-            raise
+            self.changed.notify_all()
 
     def acknowledge(self, message: EventMessage, address: Endpoint) -> None:
         ack = encode_event(EventMessage(EventKind.ACK, message.transmission_id))
-        self.socket.sendto(ack, address)
+        self._send_datagram(ack, address)
 
     def discard(self, address: Endpoint, keep: Callable[[EventMessage], bool] | None = None) -> None:
-        with self.lock:
-            self.pending = {
-                key: value for key, value in self.pending.items()
-                if value[1] != address or (keep is not None and keep(value[0]))
-            }
+        with self.changed:
+            outbox = self.outboxes.get(address)
+            if outbox is None:
+                return
+            removed = {key for key in (*outbox.queued, *outbox.inflight) if keep is None or not keep(self.pending[key].message)}
+            for key in removed:
+                del self.pending[key]
+            outbox.queued = deque(key for key in outbox.queued if key not in removed)
+            outbox.inflight.difference_update(removed)
+            if not outbox.queued and not outbox.inflight:
+                outbox.last_progress = None
+                if keep is None:
+                    del self.outboxes[address]
             if not self.pending:
                 self.drained.set()
+            self.changed.notify_all()
+
+    def expire(self, address: Endpoint, seconds: float) -> bool:
+        with self.changed:
+            outbox = self.outboxes.get(address)
+            if outbox is None or outbox.last_progress is None:
+                return False
+            if time.monotonic() - outbox.last_progress < seconds:
+                return False
+            self.discard(address)
+            return True
 
     def drain(self, seconds: float, closed: threading.Event | None = None) -> None:
         deadline = time.monotonic() + seconds
@@ -179,10 +292,14 @@ class EventCast:
             self.drained.wait(min(POLL_INTERVAL, remaining))
 
     def close(self) -> None:
-        self.closed.set()
-        if self.thread is not None and self.thread is not threading.current_thread():
-            self.thread.join()
+        with self.changed:
+            self.closed.set()
+            self.changed.notify_all()
+        for thread in (self.sender_thread, self.thread):
+            if thread is not None and thread is not threading.current_thread():
+                thread.join()
         self.socket.close()
         with self.lock:
             self.pending.clear()
+            self.outboxes.clear()
             self.drained.set()
