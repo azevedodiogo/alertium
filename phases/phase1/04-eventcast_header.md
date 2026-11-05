@@ -23,7 +23,7 @@ Cada mensagem começa por um byte de controlo, apresentado dos bits mais signifi
 
 `0` corresponde a QoS 1 (aceita repetidos) e `1` a QoS 2 (não aceita repetidos).
 
-- `PUBLISH`: a garantia é obtida do fluxo registado por `REGISTER`; a flag é enviada a `0` e ignorada.
+- `PUBLISH`: a flag transporta o QoS do fluxo para permitir a sua leitura nas capturas. O broker usa sempre o valor registado por `REGISTER`, mesmo que a flag seja diferente.
 - `DELIVER`: a flag indica a garantia efetiva da entrega ao subscritor.
 - `FORWARD`: a flag indica a garantia da transmissão entre brokers. O cálculo dessa garantia fica para a fase 4.
 - `ACK`: a flag é enviada a `0` e ignorada; o identificador de transmissão permite consultar o QoS guardado pelo emissor.

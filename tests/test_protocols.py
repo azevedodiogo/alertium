@@ -1,5 +1,4 @@
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from pathlib import Path
 import socket
 import tempfile
@@ -139,7 +138,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_eventcast_control_byte_and_utf8_byte_lengths(self):
         for kind, qos, header in (
-            (EventKind.PUBLISH, 1, 0x00), (EventKind.PUBLISH, 2, 0x00),
+            (EventKind.PUBLISH, 1, 0x00), (EventKind.PUBLISH, 2, 0x20),
             (EventKind.DELIVER, 1, 0x40), (EventKind.DELIVER, 2, 0x60),
             (EventKind.FORWARD, 1, 0xC0), (EventKind.FORWARD, 2, 0xE0),
         ):
@@ -149,10 +148,7 @@ class ProtocolTests(unittest.TestCase):
                 self.assertEqual(data[0], header)
                 self.assertEqual(int.from_bytes(data[9:11], "big"), len(message.topic.encode("utf-8")))
                 self.assertEqual(int.from_bytes(data[11:13], "big"), 2)
-                expected = replace(message, qos=1) if kind == EventKind.PUBLISH else message
-                self.assertEqual(decode_event(data), expected)
-                if kind == EventKind.PUBLISH:
-                    self.assertEqual(decode_event(bytes([data[0] | 0x20]) + data[1:]), expected)
+                self.assertEqual(decode_event(data), message)
                 for length in range(len(data)):
                     with self.assertRaises(ProtocolError):
                         decode_event(data[:length])
