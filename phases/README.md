@@ -17,3 +17,5 @@
 08. [Entregas e validação da fase 3](phase3/01-delivery_and_validation.md): Decisões de QoS 2 e comparação dos registos no fim do ensaio.
 
 09. [Testes da fase 3](phase3/02-tests.md): Deduplicação, fan-out, seletividade e independência sob perdas.
+
+10. [Revisão das fases 1 a 3](phase3/03-review.md): Correções e decisões após a revisão externa.

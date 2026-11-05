@@ -32,7 +32,7 @@ O sistema arranca pelo `run.sh`, lê a configuração, estabelece sessões TCP e
 | Subscritor | Sessão, filtros ativos e publicações já registadas em QoS 2. |
 | Broker | Sessões, identificadores, endereços UDP, fluxos, filtros e entregas por confirmar. |
 
-O broker identifica um emissor UDP pelo IP da sessão TCP e pela porta anunciada no `OPEN`. A sessão tem de estar aberta e o fluxo registado antes de aceitar a publicação. O QoS de `PUBLISH` é obtido desse registo; a flag da mensagem é ignorada. O formato de `FORWARD` é reconhecido, mas as sessões e o encaminhamento entre brokers ficam para a fase 4.
+O broker identifica um emissor UDP pelo IP da sessão TCP e pela porta anunciada no `OPEN`. A sessão tem de estar aberta e o fluxo registado antes de aceitar a publicação. A flag de `PUBLISH` transporta o QoS para leitura nas capturas, mas o broker usa o valor do registo. O formato de `FORWARD` é reconhecido, mas as sessões e o encaminhamento entre brokers ficam para a fase 4.
 
 ## Threads e sincronização
 
@@ -77,7 +77,7 @@ Publicador e subscritor escrevem uma linha por publicação ou entrega:
 | Intervalo entre tentativas iniciais | 50 ms |
 | Resposta a um pedido SubControl | 5 s |
 | Espera máxima pelo fecho na terminação do processo | 1 s |
-| Timeout das operações bloqueantes de socket | 100 ms |
+| Polling de leitura, aceitação e envio após ligação | 100 ms |
 
 Uma leitura ou aceitação sem dados volta a esperar após os 100 ms. Esse intervalo permite verificar a paragem e não expira a sessão. No broker, as sessões são fechadas em paralelo para que o tempo de terminação não cresça um segundo por cliente.
 
@@ -114,3 +114,5 @@ A topologia e as configurações estão em [core](../../core/README.md). O teste
 
 - Implementar persistência apenas depois de concluir e validar os requisitos obrigatórios das quatro fases, conforme a orientação do professor.
 - Usar Streamlit para apresentar gráficos de perdas e outros resultados dos testes, conforme a preferência do professor. A ferramenta de análise será separada do broker, publicador e subscritor, que continuam sem interface.
+
+A contagem de testes acima é histórica, relativa ao fecho desta fase. O resultado mais recente está na [validação da fase 3](../phase3/02-tests.md).

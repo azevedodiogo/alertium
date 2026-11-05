@@ -2,9 +2,9 @@
 
 Executar `python3 -B -m unittest discover -s tests -v`.
 
-Em 2026-11-03 passaram **55 testes** em Linux com Python 3.12.3: os 47 anteriores e oito testes específicos desta fase.
+Em 2026-11-05 passaram **56 testes** em Linux: os 55 anteriores, atualizados para o QoS informativo no `PUBLISH` e a validação separada, mais uma regressão do timeout de ligação. As contagens nas fases anteriores são históricas.
 
-Os testes usam sockets reais em loopback e descartam datagramas na saída para provocar retransmissões de forma reproduzível. Mantêm os testes das fases anteriores e do validador integrado no broker.
+Os testes usam sockets reais em loopback e descartam datagramas na saída para provocar retransmissões de forma reproduzível. Mantêm os testes das fases anteriores e do validador separado.
 
 | Teste novo | Condições | Verificação |
 | --- | --- | --- |
@@ -14,8 +14,9 @@ Os testes usam sockets reais em loopback e descartam datagramas na saída para p
 | Falha de escrita | Escrita do registo falha antes de concluir | A publicação não fica marcada como entregue. |
 | Fan-out sob perdas | Três publicadores, seis subscritores e fluxos G1/G2 | Todas as publicações esperadas chegam; G1 repete e G2 não repete registos. |
 | Subscritor sem ACKs | Janela cheia e fila num destino; outro subscritor G2 saudável | O saudável recebe antes da expulsão do outro e continua depois dela. |
-| Validação no término | Processos separados, três subscritores e logs reais | O broker imprime o resultado automaticamente no fim. |
+| Validação após término | Processos separados, três subscritores e logs reais | A ferramenta separada valida os registos depois de todos terminarem. |
 | Configurações CORE | Três publicadores e seis subscritores | Filtros, QoS, contagens e configurações válidos. |
+| Timeout de ligação | Socket simulado cujo handshake exige 150 ms | A tentativa dispõe do prazo de ligação; só depois se aplica o polling de 100 ms. Não substitui um ensaio com atraso real. |
 
 O ensaio de fan-out gera 57 publicações: 20 temperaturas G2 e 10 leituras de humidade G1 num publicador, 15 alertas G2 noutro e 12 temperaturas G2 num terceiro. Cada publicador perde o primeiro `PUBLISH` e o primeiro ACK; cada subscritor com interesse perde o primeiro `DELIVER` e o primeiro ACK.
 

@@ -5,24 +5,23 @@
 - Uma publicação pertence a um tópico. O par `(tópico, identificador de publicação)` identifica-a nos dois registos: publicadores diferentes podem usar o mesmo número em tópicos diferentes.
 - O subscritor guarda os pares já registados em QoS 2 até terminar a execução. Em QoS 1 não elimina repetições.
 - Uma entrega nova em QoS 2 é escrita com flush, marcada como entregue e confirmada com ACK. Uma repetição recebe outro ACK, sem nova escrita.
+- O broker não elimina `PUBLISH` repetidos, mesmo de fluxos G2: cada receção pode criar novas entregas. A deduplicação G2 fica no subscritor. Assim, preserva-se o comportamento G1 dos destinos cuja garantia é limitada pela subscrição; a otimização no broker fica adiada até esclarecer atualizações G1/G2.
 - Mantém-se a confirmação simples; não se acrescenta um handshake ao EventCast. A recuperação após reinícios fica para a melhoria de persistência, depois dos requisitos obrigatórios.
 - As filas, janelas e os temporizadores por destinatário mantêm a independência entre subscritores.
 
-O broker guarda os filtros num dicionário por sessão. Em cada receção de `PUBLISH`, percorre os subscritores e os seus filtros, calcula o maior QoS correspondente e coloca uma única entrega na fila de cada subscritor interessado. A correspondência usa o tópico completo ou o prefixo anterior ao `*`, incluindo a barra, para distinguir `north/*` de tópicos em `northern/`.
+O broker guarda os filtros num dicionário por sessão. Em cada receção de `PUBLISH`, percorre os subscritores e os seus filtros, calcula o maior QoS correspondente e coloca uma única entrega na fila de cada subscritor interessado. A pesquisa é linear no número de subscritores e filtros, suficiente para a dimensão atual e simples de verificar. Uma trie poderá ser avaliada na fase 4, sem decisão de a implementar agora. A correspondência usa o tópico completo ou o prefixo anterior ao `*`, incluindo a barra, para distinguir `north/*` de tópicos em `northern/`.
 
 ## Validação dos registos
 
-A validação corre automaticamente no fim do broker, depois de fechar as sessões e as threads. Compara os registos de publicadores e subscritores com as configurações e imprime no terminal mensagens em falta, entregas inesperadas, repetições permitidas em G1 e repetições proibidas em G2. Usa o QoS efetivo, incluindo filtros sobrepostos e o limite do fluxo.
-
-Indicar no arranque do broker os participantes e os caminhos dos registos, usando caminhos absolutos:
+A validação corre depois de todos os participantes terminarem, através de `tools/validate.py`. Compara os registos com as configurações e imprime mensagens em falta, entregas inesperadas, repetições permitidas em G1 e repetições proibidas em G2. Usa o QoS efetivo, incluindo filtros sobrepostos e o limite do fluxo.
 
 ```sh
-/caminho/TP2/run.sh broker --id broker1 --config /caminho/TP2/core/broker.conf --validate-publisher pub1 /caminho/TP2/core/publisher.conf /caminho/pub1.log --validate-subscriber sub1 /caminho/TP2/core/subscriber.conf /caminho/sub1.log
+python3 /caminho/TP2/tools/validate.py --validate-publisher pub1 /caminho/TP2/core/publisher.conf /caminho/pub1.log --validate-subscriber sub1 /caminho/TP2/core/subscriber.conf /caminho/sub1.log
 ```
 
-Cada opção recebe `ID CONFIG LOG` e pode repetir-se para incluir mais participantes. Os registos devem estar acessíveis ao broker, por exemplo numa pasta partilhada no CORE em Docker. Configurar os tempos para que os clientes terminem antes do broker. A lógica está em `src/common/Validation.py`, para poder ser reutilizada na futura visualização.
+Cada opção recebe `ID CONFIG LOG` e pode repetir-se. Os registos recolhidos têm de estar acessíveis à ferramenta; o broker não precisa de os ler nem de terminar depois dos clientes. A lógica está em `tools/Validation.py`, para futura reutilização na visualização.
 
-O código de saída é `0` se passar, `1` se houver falhas nos registos e `2` se os dados de entrada forem inválidos. Sem estas opções adicionais, o programa mantém a invocação obrigatória e não executa a validação.
+O código de saída é `0` se passar, `1` se houver falhas nos registos e `2` se os dados de entrada forem inválidos. A invocação dos três papéis mantém apenas os argumentos do contrato.
 
 Esta validação pressupõe subscrições estáticas, estabelecidas antes das publicações e mantidas durante o ensaio. Configurações com ações `at` são recusadas: os registos, por si só, não mostram os instantes de aceitação das alterações. Ensaios com expulsão, fecho antecipado ou cancelamentos precisam de interpretar também o estado das sessões e as capturas.
 

@@ -33,3 +33,5 @@ Confirmar nos registos os pares tópico/identificador: todas as publicações de
 Repetir com o subscritor parado por menos e por mais de `evict_after=5`. No primeiro caso, deve recuperar; no segundo, o broker deve fechar o TCP e deixar de lhe enviar novas publicações. Comparar também uma execução sem perdas.
 
 **Pendente:** a execução real no CORE em Docker e as capturas de rede. Os testes locais não substituem essa evidência. Os valores do RTO e da janela são iniciais e devem ser avaliados nesse ambiente.
+
+A contagem de testes acima é histórica, relativa ao fecho desta fase. O resultado mais recente está na [validação da fase 3](../phase3/02-tests.md).

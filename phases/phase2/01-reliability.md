@@ -4,6 +4,8 @@ Esta fase acrescenta retransmissões nos dois saltos e expulsão de subscritores
 
 ## Janela e filas
 
+Usa-se retransmissão seletiva (*selective repeat*) no emissor: ACKs individuais libertam posições e só os pendentes expirados se repetem. O recetor não tem janela de reordenação, porque não se exige entrega por ordem.
+
 - Podem existir **32 transmissões em trânsito por destinatário**. O limite é interno, definido por `WINDOW_SIZE` em `common/EventCast.py`.
 - As novas mensagens ficam numa fila FIFO quando a janela está cheia. Um ACK válido liberta uma posição; não é preciso esperar pelas mensagens anteriores.
 - Cada destinatário tem fila, janela e estimativa de RTT próprias. Um destinatário sem ACKs não impede os restantes de progredir.
@@ -11,6 +13,8 @@ Esta fase acrescenta retransmissões nos dois saltos e expulsão de subscritores
 - Não se preserva a ordem de entrega. Em QoS 1 não se eliminam repetições: o broker volta a encaminhar uma publicação repetida e o subscritor volta a registá-la.
 
 A fila é guardada em memória, sem limite fixo de entradas. A janela limita o tráfego em trânsito, não o total de mensagens guardadas. Esta escolha mantém a geração à taxa configurada; a expulsão liberta as filas de subscritores que deixam de confirmar.
+
+A janela de 32 permite várias mensagens em trânsito sem esperar por cada ACK. No cenário da fase 3, `sub1` recebe cerca de 40 publicações/s; com RTT de 100 ms, são aproximadamente quatro em trânsito (`taxa × RTT`). A janela tem margem para atrasos e retransmissões. Esta conta é uma estimativa, a confirmar nas capturas; caminhos com vários enlaces têm RTT superior.
 
 ## Temporizador adaptativo
 
@@ -33,6 +37,8 @@ A atualização usa o `SRTT` anterior no cálculo de `RTTVAR`. A fórmula e a ex
 | RTO máximo | 2 s | Manter tentativas regulares durante os testes e as pausas de subscritores. |
 | Granularidade usada no cálculo | 1 ms | Evitar uma margem de variação nula. |
 | Verificação dos prazos | Até 50 ms entre verificações | Equilibrar reação e atividade da thread. |
+
+O mínimo de 200 ms dá margem sobre um RTT de 100 ms; num caminho com mais atraso, a estimativa aumenta o RTO. O máximo de 2 s permite novas tentativas antes de `evict_after=5` no cenário CORE. Sob RTT superior ao máximo podem ocorrer retransmissões desnecessárias: os valores devem ser revistos com medições.
 
 Cada transmissão guarda o seu próprio prazo. Ao retransmitir, duplica o intervalo dessa transmissão até ao máximo de 2 s. ACKs posteriores sem retransmissão atualizam a estimativa para os novos envios. Não há um número máximo de tentativas: aplicam-se `drain`, `evict_after`, `duration` e o fecho das sessões.
 
