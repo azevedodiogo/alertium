@@ -2,8 +2,8 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from .Config import PublisherConfig, SubscriberConfig, read_config
-from .Messages import Role, matches_filter, valid_identifier, valid_topic
+from src.common.Config import PublisherConfig, SubscriberConfig, read_config
+from src.common.Messages import Role, matches_filter, valid_identifier, valid_topic
 
 
 PublicationKey = tuple[str, str]

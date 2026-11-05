@@ -1,13 +1,12 @@
 from pathlib import Path
 import subprocess
-import socket
+import sys
 import tempfile
 import unittest
 
 from src.common.Config import PublishFlow, PublisherConfig, SubscriberConfig, Subscription, TimedAction
 from src.common.Messages import Operation
-from src.common.Validation import read_log, validate_logs
-from tests.test_phase1 import free_port
+from tools.Validation import read_log, validate_logs
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,11 +100,9 @@ class LogValidationTests(unittest.TestCase):
         subscriber = self.subscriber([(TOPIC, "1")])
         pub_config = self.directory / "publisher.conf"
         sub_config = self.directory / "subscriber.conf"
-        broker_config = self.directory / "broker.conf"
-        broker_config.write_text(f"bind=127.0.0.1\ncontrol_port={free_port(socket.SOCK_STREAM)}\ndata_port={free_port(socket.SOCK_DGRAM)}\nduration=0\nevict_after=1\n", encoding="utf-8")
         pub_config.write_text(f"broker_control=127.0.0.1:7310\nlog=/unavailable-container-path/pub.log\nstart_after=0\ndrain=1\npublish={TOPIC} qos=2 count=1 rate=1\n", encoding="utf-8")
         sub_config.write_text("broker_control=127.0.0.1:7310\nlog=/unavailable-container-path/sub.log\nduration=10\nsubscribe=north/* qos=2\n", encoding="utf-8")
-        command = [str(ROOT / "run.sh"), "broker", "--id", "broker1", "--config", str(broker_config), "--validate-publisher", "pub1", str(pub_config), str(publisher.log), "--validate-subscriber", "sub1", str(sub_config), str(subscriber.log)]
+        command = [sys.executable, "-B", str(ROOT / "tools/validate.py"), "--validate-publisher", "pub1", str(pub_config), str(publisher.log), "--validate-subscriber", "sub1", str(sub_config), str(subscriber.log)]
         result = subprocess.run(command, cwd="/tmp", capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("VALIDATION PASSED", result.stdout)

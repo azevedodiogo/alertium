@@ -17,7 +17,7 @@ from src.common.EventCast import EventCast, EventKind, EventMessage, WINDOW_SIZE
 from src.common.Logger import Logger
 from src.common.Messages import Role
 from src.common.Runtime import Runtime
-from src.common.Validation import validate_logs
+from tools.Validation import validate_logs
 from tests.test_phase1 import ProcessHarness, free_port
 from tests.test_phase2 import wait_for
 
@@ -269,7 +269,7 @@ class FanoutTests(ApplicationHarness):
 
 
 class TerminalTests(ProcessHarness):
-    def test_broker_validates_real_fanout_logs_automatically_at_shutdown(self):
+    def test_separate_validator_checks_real_fanout_logs_after_shutdown(self):
         config = self.directory / "broker1.conf"
         config.write_text(f"bind=127.0.0.1\ncontrol_port={self.control_port}\ndata_port={self.data_port}\nduration=2.8\nevict_after=5\n", encoding="utf-8")
         # Start the clients first; the control connection retries while the broker starts.
@@ -277,21 +277,21 @@ class TerminalTests(ProcessHarness):
         self.subscriber("sub2", f"subscribe={TEMPERATURE} qos=1\n", duration=2)
         self.subscriber("sub3", "subscribe=south/* qos=2\n", duration=2)
         self.publisher(flows=f"publish={TEMPERATURE} qos=2 count=40 rate=100\n", start_after=0.3)
-        command = [str(ROOT / "run.sh"), "broker", "--id", "broker1", "--config", str(config), "--validate-publisher", "pub1", str(self.directory / "pub1.conf"), str(self.directory / "pub1.log")]
+        command = ["python3", "-B", str(ROOT / "tools/validate.py"), "--validate-publisher", "pub1", str(self.directory / "pub1.conf"), str(self.directory / "pub1.log")]
         for identifier in ("sub1", "sub2", "sub3"):
             command.extend(("--validate-subscriber", identifier, str(self.directory / f"{identifier}.conf"), str(self.directory / f"{identifier}.log")))
-        broker = subprocess.Popen(command, cwd=self.directory, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        broker = subprocess.Popen([str(ROOT / "run.sh"), "broker", "--id", "broker1", "--config", str(config)], cwd=self.directory, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.processes.append(("broker1", broker))
         for identifier, process in self.processes:
             output, errors = process.communicate(timeout=6)
             self.assertEqual(process.returncode, 0, f"{identifier}: {output} {errors}")
             self.assertEqual(errors, "")
-            if identifier == "broker1":
-                self.assertIn("VALIDATION PASSED", output)
-                for name in ("sub1", "sub2", "sub3"):
-                    self.assertIn(f"PASS {name}:", output)
-            else:
-                self.assertEqual(output, "")
+            self.assertEqual(output, "")
+        result = subprocess.run(command, cwd="/tmp", capture_output=True, text=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("VALIDATION PASSED", result.stdout)
+        for name in ("sub1", "sub2", "sub3"):
+            self.assertIn(f"PASS {name}:", result.stdout)
 
 
 class CoreSamplesTests(unittest.TestCase):
