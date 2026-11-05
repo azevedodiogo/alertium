@@ -33,10 +33,12 @@ Para testar a expulsão, parar o processo ou grupo de processos do subscritor co
 
 Uma captura na ligação r1–r2 deve mostrar a aceitação de `OPEN` antes do primeiro datagrama EventCast de cada cliente, as publicações, as entregas e os ACKs. O filtro `tcp.port == 7310 || udp.port == 7311` seleciona o tráfego dos protocolos com estas configurações. Guardar a captura e os dois registos depois de executar este teste.
 
-A [validação no terminal](../phases/phase3/01-delivery_and_validation.md) pode correr automaticamente no fim do broker. Para a ativar no ensaio estático, iniciar o broker com este comando em vez do comando simples acima, garantindo que os dois registos ficam acessíveis nesse nó em `/tmp`:
+A [validação dos registos](../phases/phase3/01-delivery_and_validation.md) corre depois do ensaio, numa máquina onde os dois ficheiros estejam acessíveis:
 
 ```sh
-/caminho/TP2/run.sh broker --id broker1 --config /caminho/TP2/core/broker.conf --validate-publisher pub1 /caminho/TP2/core/publisher.conf /tmp/tp2-pub1.log --validate-subscriber sub1 /caminho/TP2/core/subscriber.conf /tmp/tp2-sub1.log
+python3 /caminho/TP2/tools/validate.py --validate-publisher pub1 /caminho/TP2/core/publisher.conf /tmp/tp2-pub1.log --validate-subscriber sub1 /caminho/TP2/core/subscriber.conf /tmp/tp2-sub1.log
 ```
 
-Quando o broker terminar, imprime o resultado da validação. Se os registos estiverem isolados por nó, usar uma pasta partilhada e ajustar os caminhos da chave `log` nas configurações e das opções de validação. Nos ensaios com expulsão, a validação estática irá reportar as publicações em falta; é necessário interpretar esse resultado com a captura e o instante de fecho da sessão.
+Se os registos estiverem isolados por nó, recolhê-los antes de validar ou usar uma pasta partilhada. Nos ensaios com expulsão, interpretar as mensagens em falta com a captura e o instante de fecho da sessão.
+
+Para configurar as condições na mesma topologia, lançar os participantes e guardar as capturas, consultar as [ferramentas de ensaio](../tools/README.md).

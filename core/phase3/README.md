@@ -2,7 +2,7 @@
 
 Usar o mesmo [topology.xml](../topology.xml), no CORE em Docker, com as perdas e o atraso já configurados. Não são necessários novos nós ou ligações.
 
-Montar o repositório e disponibilizar os registos ao broker numa pasta partilhada. As configurações usam `/tmp/tp2-<id>.log`; se `/tmp` estiver isolado por nó, substituir a chave `log` e os caminhos de validação pela pasta partilhada.
+Montar o repositório e recolher os registos para validação numa pasta partilhada. As configurações usam `/tmp/tp2-<id>.log`; se `/tmp` estiver isolado por nó, substituir a chave `log` e os caminhos de validação pela pasta partilhada.
 
 ## Participantes
 
@@ -27,7 +27,7 @@ Depois de iniciar a rede e confirmar a conectividade, preparar os comandos nos r
 
 Os publicadores esperam 5 s após abrir a sessão e geram 520 publicações no total. O subscritor dura 35 s e o broker 40 s desde os respetivos arranques; iniciar os processos logo uns a seguir aos outros.
 
-Para o relatório automático, os clientes têm de terminar antes do broker. Se o arranque manual demorar mais que a margem de 5 s entre as durações do subscritor e do broker, aumentar `duration` no broker antes do ensaio.
+Aguardar o término de todos os participantes antes de executar a validação. O broker deve permanecer ativo durante as publicações e a recuperação das entregas pendentes.
 
 ## Resultados esperados
 
@@ -42,12 +42,12 @@ Para o relatório automático, os clientes têm de terminar antes do broker. Se 
 
 Em G1 podem existir mais linhas que publicações diferentes. Em G2, cada combinação de tópico e identificador aparece uma só vez. Comparar `sub2` e `sub3` mostra garantias diferentes para as mesmas publicações.
 
-## Validação automática no fim
+## Validação depois do ensaio
 
-Para imprimir os resultados no terminal do broker quando este terminar, usar este comando para o iniciar. As opções pertencem ao mesmo programa e os caminhos dos registos têm de estar acessíveis no nó do broker:
+Depois de todos os participantes terminarem, executar a ferramenta separada onde os registos estejam acessíveis:
 
 ```sh
-/caminho/TP2/run.sh broker --id broker1 --config /caminho/TP2/core/phase3/broker.conf \
+python3 /caminho/TP2/tools/validate.py \
   --validate-publisher pub1 /caminho/TP2/core/phase3/publisher1.conf /tmp/tp2-pub1.log \
   --validate-publisher pub2 /caminho/TP2/core/phase3/publisher2.conf /tmp/tp2-pub2.log \
   --validate-publisher pub3 /caminho/TP2/core/phase3/publisher3.conf /tmp/tp2-pub3.log \
@@ -68,3 +68,5 @@ Guardar uma captura na ligação r1–r2 com o filtro `tcp.port == 7310 || udp.p
 Num ensaio separado, parar `sub3` com `SIGSTOP` durante 7 s e retomar com `SIGCONT`, com publicações ainda em curso. Com `evict_after=5`, deve ser expulso; os restantes devem continuar a receber. O validador estático reportará mensagens em falta em `sub3`, o que deve ser interpretado com o instante de expulsão e a captura.
 
 A execução real desta configuração no CORE e as capturas permanecem pendentes.
+
+O [lançador de ensaios](../../tools/README.md) coordena os dez participantes e recolhe as capturas na sessão CORE existente.
