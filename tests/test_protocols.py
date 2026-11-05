@@ -6,7 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
 
 from src.common.Config import read_config
@@ -17,7 +17,8 @@ from src.common.Messages import (
     ControlMessage, Function, Operation, ProtocolError, Role,
     decode_control, encode_control, matches_filter, valid_filter, valid_topic,
 )
-from src.common.SubControl import SessionState, SubControl
+from src.common.SubControl import SessionState, SubControl, connect
+from src.common.Runtime import Runtime
 
 
 class ProtocolTests(unittest.TestCase):
@@ -219,6 +220,26 @@ class ProtocolTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_connection_allows_a_handshake_longer_than_the_poll_interval(self):
+        connection = Mock()
+        timeout = [None]
+        connection.settimeout.side_effect = lambda value: timeout.__setitem__(0, value)
+
+        def delayed_handshake(address):
+            if timeout[0] < 0.15:
+                time.sleep(timeout[0])
+                raise TimeoutError("Handshake requires 150 ms")
+            time.sleep(0.15)
+
+        connection.connect.side_effect = delayed_handshake
+        runtime = Runtime(threading.Event())
+        with patch("src.common.SubControl.CONNECT_TIMEOUT", 0.4), patch("src.common.SubControl.socket.socket", return_value=connection), patch.object(SubControl, "start"), patch.object(SubControl, "request"):
+            control = connect("pub1", Role.PUBLISHER, 12345, ("127.0.0.1", 7310), runtime)
+        connection.connect.assert_called_once()
+        self.assertGreater(connection.settimeout.call_args_list[0].args[0], 0.15)
+        self.assertEqual(connection.settimeout.call_args_list[-1].args[0], 0.1)
+        control.abort()
+
     def test_drain_stops_at_its_deadline_without_an_ack(self):
         events = EventCast()
         try:

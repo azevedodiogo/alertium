@@ -271,7 +271,7 @@ def connect(identifier: str, role: Role, udp_port: int, address: Endpoint,
         if remaining <= 0:
             connection.close()
             raise TimeoutError("Broker connection deadline expired")
-        connection.settimeout(min(SOCKET_POLL_INTERVAL, remaining))
+        connection.settimeout(remaining)
         try:
             connection.connect(address)
             break
