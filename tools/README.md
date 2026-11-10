@@ -50,7 +50,7 @@ Carregar `tools/protocols.lua` na pasta de plugins pessoais do Wireshark, ou usa
 tshark -X lua_script:tools/protocols.lua -r /resultados/fase3-perdas/r1-eth0.pcap -V
 ```
 
-O dissector usa TCP 7310 e UDP 7311. Mostra operações, respostas, identificadores, comprimentos e QoS; trata fragmentação e várias mensagens SubControl no mesmo segmento. No `PUBLISH`, o QoS é informativo: o broker continua a confiar no `REGISTER`. Usar «Decode As» para portas diferentes. A validação no Wireshark/CORE permanece pendente.
+O dissector usa TCP 7310 e UDP 7311. Mostra operações, respostas, identificadores, comprimentos e QoS, incluindo o número cumulativo e a máscara dos ACKs de 9 bytes; trata fragmentação e várias mensagens SubControl no mesmo segmento. No `PUBLISH`, o QoS é informativo: o broker continua a confiar no `REGISTER`. Usar «Decode As» para portas diferentes. A validação no Wireshark/CORE permanece pendente.
 
 ## Entrega
 

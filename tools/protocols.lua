@@ -21,6 +21,8 @@ local ef = {
     qos=ProtoField.uint8("eventcast.qos", "QoS", base.DEC, qos, 0x20),
     reserved=ProtoField.uint8("eventcast.reserved", "Reserved", base.HEX, nil, 0x1F),
     tx=ProtoField.uint32("eventcast.transmission_id", "Transmission ID", base.DEC),
+    cumulative=ProtoField.uint32("eventcast.cumulative", "Cumulative ACK", base.DEC),
+    ack_mask=ProtoField.uint32("eventcast.ack_mask", "Selective ACK mask", base.HEX),
     publication=ProtoField.uint32("eventcast.publication_id", "Publication ID", base.DEC),
     topic_length=ProtoField.uint16("eventcast.topic_length", "Topic length", base.DEC),
     content_length=ProtoField.uint16("eventcast.content_length", "Content length", base.DEC),
@@ -88,11 +90,13 @@ function ec.dissector(buffer, info, tree)
     item:add(ef.kind, buffer(0,1))
     item:add(ef.reserved, buffer(0,1))
     if buffer:len() < 5 then item:append_text(" (truncated)"); return end
-    item:add(ef.tx, buffer(1,4))
     if kind == 2 then
-        if buffer:len() ~= 5 then item:append_text(" (invalid ACK length)") end
+        if buffer:len() ~= 9 then item:append_text(" (invalid ACK length)"); return end
+        item:add(ef.cumulative, buffer(1,4))
+        item:add(ef.ack_mask, buffer(5,4))
         return
     end
+    item:add(ef.tx, buffer(1,4))
     item:add(ef.qos, buffer(0,1))
     if buffer:len() < 13 then item:append_text(" (truncated)"); return end
     item:add(ef.publication, buffer(5,4))
