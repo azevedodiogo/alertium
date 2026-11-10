@@ -140,31 +140,33 @@ class FanoutTests(ApplicationHarness):
         subscriber_ports = {subscriber.control.udp_port: identifier for identifier, subscriber in subscribers.items()}
         trace = []
         dropped = set()
-        publication_ids = {}
-        delivery_ids = {}
         lock = threading.Lock()
         original_send = EventCast._send_datagram
+        original_acknowledge = EventCast.acknowledge
+        accepted = Counter()
+
+        def acknowledge_after_processing(events, message, address):
+            if events.port == self.data_port:
+                accepted[message.topic, message.message_id] += 1
+            else:
+                identifier = subscriber_ports[events.port]
+                if message.qos == 2:
+                    self.assertIn((message.topic, message.message_id), subscribers[identifier].delivered)
+                    self.assertIn((message.topic, str(message.message_id)), {tuple(row[2:]) for row in self.rows(identifier)})
+            original_acknowledge(events, message, address)
 
         def send_with_losses(events, data, target):
             message = decode_event(data)
             key = None
             with lock:
                 if message.kind == EventKind.PUBLISH:
-                    publication_ids[events.port, message.transmission_id] = (message.topic, message.message_id)
                     key = ("publish-data", events.port)
                 elif message.kind == EventKind.DELIVER:
-                    delivery_ids[message.transmission_id] = message
                     key = ("deliver-data", target[1])
                 elif events.port == self.data_port:
                     key = ("publish-ack", target[1])
                 else:
                     key = ("deliver-ack", events.port)
-                    delivery = delivery_ids[message.transmission_id]
-                    identifier = subscriber_ports[events.port]
-                    if delivery.qos == 2:
-                        # The log is flushed and deduplication state set before any ACK.
-                        self.assertIn((delivery.topic, delivery.message_id), subscribers[identifier].delivered)
-                        self.assertIn((delivery.topic, str(delivery.message_id)), {tuple(row[2:]) for row in self.rows(identifier)})
                 lost = key not in dropped
                 if lost:
                     dropped.add(key)
@@ -172,7 +174,7 @@ class FanoutTests(ApplicationHarness):
             if not lost:
                 original_send(events, data, target)
 
-        with patch.object(EventCast, "_send_datagram", send_with_losses):
+        with patch.object(EventCast, "_send_datagram", send_with_losses), patch.object(EventCast, "acknowledge", acknowledge_after_processing):
             publishers = [
                 self.publisher("pub1", (PublishFlow(TEMPERATURE, 2, 20, 200), PublishFlow(HUMIDITY, 1, 10, 100))),
                 self.publisher("pub2", (PublishFlow(ALERT, 2, 15, 150),)),
@@ -193,24 +195,19 @@ class FanoutTests(ApplicationHarness):
         self.assertTrue(result.passed, result)
         results = {subscriber.identifier: subscriber for subscriber in result.subscribers}
         self.assertEqual({identifier: value.expected for identifier, value in results.items()}, {"sub1": 42, "sub2": 20, "sub3": 20, "sub4": 15, "sub5": 12, "sub6": 0})
-        self.assertGreater(results["sub2"].g1_repeats, 0)
-        self.assertGreater(results["sub5"].g1_repeats, 0)
         self.assertEqual(len(self.rows("sub3")), 20)
         self.assertEqual(len(self.rows("sub4")), 15)
         self.assertEqual(self.rows("sub6"), [])
 
         expected_qos = {"sub1": {TEMPERATURE: 2, HUMIDITY: 1, OTHER_TEMPERATURE: 2}, "sub2": {TEMPERATURE: 1}, "sub3": {TEMPERATURE: 2}, "sub4": {ALERT: 2}, "sub5": {OTHER_TEMPERATURE: 1}, "sub6": {}}
-        accepted = Counter()
         unique_deliveries = {}
         versions = {}
         for port, target, message, data, _ in trace:
-            if port == self.data_port and message.kind == EventKind.ACK:
-                accepted[publication_ids[target[1], message.transmission_id]] += 1
             if message.kind == EventKind.DELIVER:
                 identifier = subscriber_ports[target[1]]
                 self.assertIn(message.topic, expected_qos[identifier])
                 self.assertEqual(message.qos, expected_qos[identifier][message.topic])
-                unique_deliveries[message.transmission_id] = (identifier, message.topic, message.message_id)
+                unique_deliveries[target, message.transmission_id] = (identifier, message.topic, message.message_id)
             if message.kind != EventKind.ACK:
                 versions.setdefault((port, target, message.transmission_id), set()).add(data)
         self.assertTrue(all(len(data) == 1 for data in versions.values()))

@@ -134,7 +134,7 @@ class ProtocolTests(unittest.TestCase):
             decode_event(data[:-1])
         with self.assertRaises(ProtocolError):
             decode_event(data + b"extra")
-        self.assertEqual(encode_event(EventMessage(EventKind.ACK, 17)), b"\x80\x00\x00\x00\x11")
+        self.assertEqual(encode_event(EventMessage(EventKind.ACK, 17)), b"\x80\x00\x00\x00\x11" + bytes(4))
 
     def test_eventcast_control_byte_and_utf8_byte_lengths(self):
         for kind, qos, header in (
@@ -153,7 +153,7 @@ class ProtocolTests(unittest.TestCase):
                     with self.assertRaises(ProtocolError):
                         decode_event(data[:length])
         ack = EventMessage(EventKind.ACK, 17)
-        self.assertEqual(decode_event(b"\xa0\x00\x00\x00\x11"), ack)
+        self.assertEqual(decode_event(b"\xa0\x00\x00\x00\x11" + bytes(4)), ack)
         self.assertEqual(encode_event(EventMessage(EventKind.ACK, 17, qos=2))[0], 0x80)
 
     def test_eventcast_rejects_reserved_fields_and_invalid_identifiers(self):

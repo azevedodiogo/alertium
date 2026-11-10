@@ -1,6 +1,6 @@
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import errno
 from enum import IntEnum
 import socket
@@ -27,6 +27,7 @@ class EventMessage:
     qos: int = 1
     topic: str = ""
     payload: bytes = b""
+    ack_mask: int = 0
 
 
 def encode_event(message: EventMessage) -> bytes:
@@ -34,12 +35,14 @@ def encode_event(message: EventMessage) -> bytes:
         kind = EventKind(message.kind)
     except ValueError as exc:
         raise ProtocolError("Unknown EventCast kind") from exc
-    if not 1 <= message.transmission_id < 2 ** 32:
-        raise ProtocolError("Transmission ID must be a nonzero 32-bit integer")
+    if not (0 if kind == EventKind.ACK else 1) <= message.transmission_id < 2 ** 32:
+        raise ProtocolError("Invalid 32-bit transmission ID")
     header = int(kind) << 6
     transmission = message.transmission_id.to_bytes(4, "big")
     if kind == EventKind.ACK:
-        return bytes([header]) + transmission
+        if not 0 <= message.ack_mask < 2 ** 32:
+            raise ProtocolError("Invalid 32-bit ACK mask")
+        return bytes([header]) + transmission + message.ack_mask.to_bytes(4, "big")
     topic = message.topic.encode("utf-8")
     if message.qos not in (1, 2) or not valid_topic(message.topic):
         raise ProtocolError("Invalid EventCast topic or QoS")
@@ -69,9 +72,9 @@ def decode_event(data: bytes) -> EventMessage:
     except ValueError as exc:
         raise ProtocolError("Unknown EventCast kind") from exc
     if kind == EventKind.ACK:
-        if len(data) != 5 or not int.from_bytes(data[1:5], "big"):
+        if len(data) != 9:
             raise ProtocolError("Invalid EventCast ACK length")
-        return EventMessage(kind, int.from_bytes(data[1:5], "big"))
+        return EventMessage(kind, int.from_bytes(data[1:5], "big"), ack_mask=int.from_bytes(data[5:9], "big"))
     if len(data) < 13:
         raise ProtocolError("Truncated EventCast header")
     # PUBLISH carries the advertised QoS; the broker still trusts the registered flow.
@@ -96,6 +99,8 @@ INITIAL_RTO = 1.0
 MIN_RTO = 0.2
 MAX_RTO = 2.0
 CLOCK_GRANULARITY = 0.001
+ACK_EVERY = 2
+ACK_DELAY = 0.02
 
 
 @dataclass
@@ -132,6 +137,16 @@ class Outbox:
     inflight: set[int] = field(default_factory=set)
     estimator: RtoEstimator = field(default_factory=RtoEstimator)
     last_progress: float | None = None
+    next_sequence: int = 1
+    cumulative: int = 0
+
+
+@dataclass
+class ReceiveWindow:
+    cumulative: int = 0
+    mask: int = 0
+    unconfirmed_receipts: int = 0
+    ack_due_at: float | None = None
 
 
 class EventCast:
@@ -145,10 +160,11 @@ class EventCast:
         self.changed = threading.Condition(self.lock)
         self.pending: dict[int, PendingTransmission] = {}
         self.outboxes: dict[Endpoint, Outbox] = {}
+        self.inboxes: dict[Endpoint, ReceiveWindow] = {}
         self.drained = threading.Event()
         self.drained.set()
         self.closed = threading.Event()
-        self.next_transmission_id = 1
+        self.next_pending_id = 1
         self.thread: threading.Thread | None = None
         self.sender_thread: threading.Thread | None = None
 
@@ -179,24 +195,41 @@ class EventCast:
             except ProtocolError:
                 continue
             if message.kind == EventKind.ACK:
-                self._acknowledged(message.transmission_id, address)
+                self._acknowledged(message.transmission_id, address, message.ack_mask)
             else:
-                # Application callbacks may take their own locks.
+                with self.lock:
+                    cumulative = self.inboxes.get(address, ReceiveWindow()).cumulative
+                if message.transmission_id > cumulative + WINDOW_SIZE:
+                    continue
+                # Even repeated G1 transmissions must reach the application.
                 handler(message, address)
 
-    def _acknowledged(self, transmission_id: int, address: Endpoint) -> None:
+    def _acknowledged(self, cumulative: int, address: Endpoint, mask: int = 0) -> None:
         with self.changed:
-            pending = self.pending.get(transmission_id)
-            if pending is None or pending.address != address or pending.attempts == 0:
+            outbox = self.outboxes.get(address)
+            if outbox is None or cumulative < 0 or cumulative >= outbox.next_sequence or not 0 <= mask < 2 ** 32:
                 return
+            # Reject claims about sequence numbers that have never been sent.
+            if mask and cumulative + mask.bit_length() >= outbox.next_sequence:
+                return
+            confirmed = []
+            for key in outbox.inflight:
+                pending = self.pending[key]
+                sequence = pending.message.transmission_id
+                distance = sequence - cumulative - 1
+                if sequence <= cumulative or 0 <= distance < WINDOW_SIZE and mask & (1 << distance):
+                    confirmed.append(key)
             now = time.monotonic()
-            outbox = self.outboxes[address]
-            # Karn's rule: an ACK after retransmission has an ambiguous RTT.
-            if pending.attempts == 1:
-                outbox.estimator.observe(now - pending.sent_at)
-            del self.pending[transmission_id]
-            outbox.inflight.remove(transmission_id)
-            outbox.last_progress = now if outbox.inflight or outbox.queued else None
+            # Take at most one sample per ACK; avoid ambiguous cumulative samples.
+            if confirmed and all(self.pending[key].attempts == 1 for key in confirmed):
+                latest = max((self.pending[key] for key in confirmed), key=lambda pending: pending.message.transmission_id)
+                outbox.estimator.observe(now - latest.sent_at)
+            for key in confirmed:
+                del self.pending[key]
+                outbox.inflight.remove(key)
+            outbox.cumulative = max(outbox.cumulative, cumulative)
+            if confirmed:
+                outbox.last_progress = now if outbox.inflight or outbox.queued else None
             if not self.pending:
                 self.drained.set()
             self.changed.notify_all()
@@ -215,16 +248,27 @@ class EventCast:
             while not self.closed.is_set() and not self.runtime.stopping():
                 now = time.monotonic()
                 next_due = now + POLL_INTERVAL
+                for address, inbox in self.inboxes.items():
+                    if inbox.ack_due_at is not None:
+                        if inbox.ack_due_at <= now:
+                            self._send_ack(address, inbox)
+                        else:
+                            next_due = min(next_due, inbox.ack_due_at)
                 for outbox in self.outboxes.values():
                     for transmission_id in tuple(outbox.inflight):
                         pending = self.pending[transmission_id]
                         if pending.due_at <= now:
                             self._transmit(pending, outbox)
                         next_due = min(next_due, pending.due_at)
-                    while outbox.queued and len(outbox.inflight) < WINDOW_SIZE:
-                        transmission_id = outbox.queued.popleft()
-                        outbox.inflight.add(transmission_id)
-                        pending = self.pending[transmission_id]
+                    while outbox.queued and outbox.next_sequence <= outbox.cumulative + WINDOW_SIZE:
+                        if outbox.next_sequence >= 2 ** 32:
+                            raise ProtocolError("EventCast transmission ID exhausted")
+                        key = outbox.queued.popleft()
+                        outbox.inflight.add(key)
+                        pending = self.pending[key]
+                        pending.message = replace(pending.message, transmission_id=outbox.next_sequence)
+                        pending.data = encode_event(pending.message)
+                        outbox.next_sequence += 1
                         self._transmit(pending, outbox)
                         next_due = min(next_due, pending.due_at)
                 self.changed.wait(max(0.0, next_due - time.monotonic()))
@@ -235,37 +279,66 @@ class EventCast:
         with self.changed:
             if self.closed.is_set():
                 raise ConnectionError("EventCast socket is closed")
-            if self.next_transmission_id >= 2 ** 32:
-                raise ProtocolError("EventCast transmission ID exhausted")
-            message = EventMessage(kind, self.next_transmission_id, message_id, qos, topic, payload)
-            data = encode_event(message)
-            self.next_transmission_id += 1
-            self.pending[message.transmission_id] = PendingTransmission(message, address, data)
+            # Validate before queueing; the wire sequence is assigned on first send.
+            message = EventMessage(kind, 1, message_id, qos, topic, payload)
+            encode_event(message)
+            key = self.next_pending_id
+            self.next_pending_id += 1
+            self.pending[key] = PendingTransmission(replace(message, transmission_id=0), address, b"")
             outbox = self.outboxes.setdefault(address, Outbox())
             if outbox.last_progress is None:
                 outbox.last_progress = time.monotonic()
-            outbox.queued.append(message.transmission_id)
+            outbox.queued.append(key)
             self.drained.clear()
             self.changed.notify_all()
 
     def acknowledge(self, message: EventMessage, address: Endpoint) -> None:
-        ack = encode_event(EventMessage(EventKind.ACK, message.transmission_id))
+        if message.kind == EventKind.ACK or message.transmission_id < 1:
+            raise ProtocolError("Only data transmissions can be acknowledged")
+        with self.changed:
+            inbox = self.inboxes.setdefault(address, ReceiveWindow())
+            distance = message.transmission_id - inbox.cumulative - 1
+            had_gap = bool(inbox.mask)
+            repeated = distance < 0 or 0 <= distance < WINDOW_SIZE and bool(inbox.mask & (1 << distance))
+            if 0 <= distance < WINDOW_SIZE:
+                inbox.mask |= 1 << distance
+                while inbox.mask & 1:
+                    inbox.cumulative += 1
+                    inbox.mask >>= 1
+            inbox.unconfirmed_receipts += 1
+            if self.closed.is_set() or repeated or had_gap or distance != 0 or inbox.unconfirmed_receipts >= ACK_EVERY:
+                self._send_ack(address, inbox)
+            elif inbox.ack_due_at is None:
+                # Never postpone the deadline when another receipt arrives.
+                inbox.ack_due_at = time.monotonic() + ACK_DELAY
+            self.changed.notify_all()
+
+    def _send_ack(self, address: Endpoint, inbox: ReceiveWindow) -> None:
+        # Called with the transport lock; the snapshot cannot race a newer ACK.
+        ack = encode_event(EventMessage(EventKind.ACK, inbox.cumulative, ack_mask=inbox.mask))
         self._send_datagram(ack, address)
+        inbox.unconfirmed_receipts = 0
+        inbox.ack_due_at = None
 
     def discard(self, address: Endpoint, keep: Callable[[EventMessage], bool] | None = None) -> None:
         with self.changed:
             outbox = self.outboxes.get(address)
+            if keep is None:
+                self.inboxes.pop(address, None)
             if outbox is None:
                 return
-            removed = {key for key in (*outbox.queued, *outbox.inflight) if keep is None or not keep(self.pending[key].message)}
+            # Cancellation removes unnumbered queued entries. Sent entries must
+            # still be acknowledged so the cumulative sequence has no holes.
+            candidates = (*outbox.queued, *outbox.inflight) if keep is None else tuple(outbox.queued)
+            removed = {key for key in candidates if keep is None or not keep(self.pending[key].message)}
             for key in removed:
                 del self.pending[key]
             outbox.queued = deque(key for key in outbox.queued if key not in removed)
             outbox.inflight.difference_update(removed)
             if not outbox.queued and not outbox.inflight:
                 outbox.last_progress = None
-                if keep is None:
-                    del self.outboxes[address]
+            if keep is None:
+                del self.outboxes[address]
             if not self.pending:
                 self.drained.set()
             self.changed.notify_all()
@@ -297,8 +370,13 @@ class EventCast:
         for thread in (self.sender_thread, self.thread):
             if thread is not None and thread is not threading.current_thread():
                 thread.join()
-        self.socket.close()
         with self.lock:
+            # The receive callback may finish after the sender thread has stopped.
+            for address, inbox in self.inboxes.items():
+                if inbox.ack_due_at is not None:
+                    self._send_ack(address, inbox)
+            self.socket.close()
             self.pending.clear()
             self.outboxes.clear()
+            self.inboxes.clear()
             self.drained.set()

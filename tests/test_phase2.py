@@ -93,7 +93,7 @@ class TransportTests(unittest.TestCase):
         wrong_sender.sendto(encode_event(EventMessage(EventKind.ACK, 7)), ("127.0.0.1", sender.port))
         with self.assertRaises(socket.timeout):
             sink.recvfrom(65535)
-        sink.sendto(encode_event(EventMessage(EventKind.ACK, 7)), ("127.0.0.1", sender.port))
+        sink.sendto(encode_event(EventMessage(EventKind.ACK, 1)), ("127.0.0.1", sender.port))
         sink.settimeout(0.5)
         self.assertEqual(decode_event(sink.recvfrom(65535)[0]).transmission_id, WINDOW_SIZE + 1)
         with sender.lock:
@@ -103,23 +103,34 @@ class TransportTests(unittest.TestCase):
     def test_retransmission_is_selective_and_preserves_both_identifiers(self):
         sender = self.transport()
         received = []
-        counts = Counter()
+        transmitted = []
         receiver = EventCast()
         self.transports.append(receiver)
+        original_send = sender._send_datagram
+        dropped = False
+
+        def send_with_loss(data, address):
+            nonlocal dropped
+            message = decode_event(data)
+            transmitted.append(message)
+            if message.message_id == 2 and not dropped:
+                dropped = True
+                return
+            original_send(data, address)
 
         def receive(message, address):
             received.append(message)
-            counts[message.message_id] += 1
-            if message.message_id != 2 or counts[2] > 1:
-                receiver.acknowledge(message, address)
+            receiver.acknowledge(message, address)
 
         receiver.start(receive)
-        for number in range(1, 6):
-            sender.send(EventKind.PUBLISH, ("127.0.0.1", receiver.port), TOPIC, number, 1, b"value=1")
-        sender.drain(3)
+        with patch.object(sender, "_send_datagram", side_effect=send_with_loss):
+            for number in range(1, 6):
+                sender.send(EventKind.PUBLISH, ("127.0.0.1", receiver.port), TOPIC, number, 1, b"value=1")
+            sender.drain(3)
         self.assertTrue(sender.drained.is_set())
-        self.assertEqual(counts, Counter({1: 1, 2: 2, 3: 1, 4: 1, 5: 1}))
-        duplicate = [message for message in received if message.message_id == 2]
+        self.assertEqual(Counter(message.message_id for message in transmitted), Counter({1: 1, 2: 2, 3: 1, 4: 1, 5: 1}))
+        self.assertEqual(Counter(message.message_id for message in received), Counter(range(1, 6)))
+        duplicate = [message for message in transmitted if message.message_id == 2]
         self.assertEqual(duplicate[0], duplicate[1])
 
     def test_retransmitted_packets_do_not_supply_rtt_samples(self):
@@ -215,7 +226,6 @@ class LossIntegrationTests(unittest.TestCase):
             applications = []
             trace = []
             dropped = set()
-            delivery_ids = {}
             fault_lock = threading.Lock()
             original_send = EventCast._send_datagram
 
@@ -223,15 +233,13 @@ class LossIntegrationTests(unittest.TestCase):
                 message = decode_event(data)
                 key = None
                 with fault_lock:
-                    if message.kind == EventKind.DELIVER:
-                        delivery_ids[message.transmission_id] = message.message_id
                     if message.kind == EventKind.PUBLISH and message.message_id == 2:
                         key = "publish-data"
                     elif message.kind == EventKind.DELIVER and message.message_id == 3:
                         key = "deliver-data"
-                    elif message.kind == EventKind.ACK and events.port == data_port and message.transmission_id == 4:
+                    elif message.kind == EventKind.ACK and events.port == data_port:
                         key = "publish-ack"
-                    elif message.kind == EventKind.ACK and events.port != data_port and delivery_ids.get(message.transmission_id) == 5:
+                    elif message.kind == EventKind.ACK and events.port != data_port:
                         key = "deliver-ack"
                     lost = key is not None and key not in dropped
                     if lost:
@@ -266,7 +274,6 @@ class LossIntegrationTests(unittest.TestCase):
                     delivered = [line.split() for line in (directory / "sub.log").read_text().splitlines()]
                     self.assertEqual(len(published), 12)
                     self.assertEqual({tuple(row[2:]) for row in published}, {tuple(row[2:]) for row in delivered})
-                    self.assertGreater(len(delivered), len(published))
                     self.assertEqual(dropped, {"publish-data", "deliver-data", "publish-ack", "deliver-ack"})
                     # Retransmissions reuse exactly the same bytes and IDs on each hop.
                     transmissions = {}

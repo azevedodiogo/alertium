@@ -140,7 +140,7 @@ class PhaseOneTests(ProcessHarness):
                     b"\x20\x00\x00\x00\x01\x00\x00\x00\x01"
                     + len(topic).to_bytes(2, "big") + b"\x00\x07" + topic + b"value=1"
                 ))
-                data.sendto(b"\x80" + publication[1:5], address)
+                data.sendto(b"\x80" + publication[1:5] + bytes(4), address)
                 self.assertEqual(receive_exact(1), b"\x20")
                 connection.sendall(b"\x2c")
                 self.assertEqual(connection.recv(1), b"")
