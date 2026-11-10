@@ -2,7 +2,9 @@
 
 Executar `python3 -B -m unittest discover -s tests -v`.
 
-Em 2026-11-05 passaram **56 testes** em Linux: os 55 anteriores, atualizados para o QoS informativo no `PUBLISH` e a validação separada, mais uma regressão do timeout de ligação. As contagens nas fases anteriores são históricas.
+Em 2026-11-10 passaram **71 testes** em Linux: os 56 anteriores, oito dos ACKs cumulativos e sete do agrupamento de confirmações. As contagens nas fases anteriores são históricas.
+
+Os oito novos testes cobrem formato de 9 bytes, base zero e máscara, receções fora de ordem, janela limitada pela base cumulativa, ACKs inválidos ou repetidos, sequências por destino, cancelamentos, recuperação de uma confirmação perdida e retransmissão após perda do último ACK. Os sete testes de agrupamento verificam quantidade, temporizador para mensagens isoladas, prazo não adiado, exceções imediatas, independência por origem, fecho/descarte e redução dos datagramas ACK numa rajada sem retransmissões. As decisões estão em [ACKs cumulativos](../phase2/03-cumulative_ack.md).
 
 Os testes usam sockets reais em loopback e descartam datagramas na saída para provocar retransmissões de forma reproduzível. Mantêm os testes das fases anteriores e do validador separado.
 
@@ -12,7 +14,7 @@ Os testes usam sockets reais em loopback e descartam datagramas na saída para p
 | Identificadores iguais | Mesmo número de publicação em dois tópicos | As duas publicações são registadas. |
 | Repetições G1 | 50 entregas repetidas | 50 linhas, sem guardar identificadores para deduplicação. |
 | Falha de escrita | Escrita do registo falha antes de concluir | A publicação não fica marcada como entregue. |
-| Fan-out sob perdas | Três publicadores, seis subscritores e fluxos G1/G2 | Todas as publicações esperadas chegam; G1 repete e G2 não repete registos. |
+| Fan-out sob perdas | Três publicadores, seis subscritores e fluxos G1/G2 | Todas as publicações esperadas chegam; G2 não repete registos. A aceitação de repetições G1 é verificada separadamente. |
 | Subscritor sem ACKs | Janela cheia e fila num destino; outro subscritor G2 saudável | O saudável recebe antes da expulsão do outro e continua depois dela. |
 | Validação após término | Processos separados, três subscritores e logs reais | A ferramenta separada valida os registos depois de todos terminarem. |
 | Configurações CORE | Três publicadores e seis subscritores | Filtros, QoS, contagens e configurações válidos. |

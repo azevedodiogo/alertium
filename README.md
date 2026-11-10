@@ -1,6 +1,6 @@
 # CC — TP2
 
-Implementação das fases 1 a 3: um broker, sessões SubControl/TCP e EventCast/UDP com retransmissões adaptativas, janela de 32 mensagens por destinatário, expulsão por `evict_after` e entregas G1/G2 para vários subscritores. Usa threads e não tem dependências externas. Requer Python 3.10 ou superior num sistema Linux.
+Implementação das fases 1 a 3: um broker, sessões SubControl/TCP e EventCast/UDP com ACKs cumulativos agrupados e máscara seletiva, retransmissões adaptativas, janela de 32 mensagens por destinatário, expulsão por `evict_after` e entregas G1/G2 para vários subscritores. Usa threads e não tem dependências externas. Requer Python 3.10 ou superior num sistema Linux.
 
 ## Executar
 

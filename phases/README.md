@@ -19,3 +19,5 @@
 09. [Testes da fase 3](phase3/02-tests.md): Deduplicação, fan-out, seletividade e independência sob perdas.
 
 10. [Revisão das fases 1 a 3](phase3/03-review.md): Correções e decisões após a revisão externa.
+
+11. [ACKs cumulativos](phase2/03-cumulative_ack.md): Confirmação cumulativa, máscara seletiva e sequência por destinatário.

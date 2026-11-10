@@ -12,12 +12,12 @@ Em 2026-11-03 passaram **39 testes** em Linux com Python 3.12.3: os 28 anteriore
 | --- | --- | --- |
 | Estimativa de RTO | Amostras controladas de RTT e variação | Cálculo e limites de 200 ms a 2 s corretos. |
 | Janela e fila | 35 mensagens para um destino sem ACKs | Saem 32; as restantes aguardam. Só um ACK válido de um envio pendente liberta uma posição. |
-| Retransmissão seletiva | Cinco mensagens; perde-se o primeiro ACK da publicação 2 | Só a transmissão 2 se repete, com os mesmos identificadores. |
+| Retransmissão seletiva | Cinco mensagens; perde-se o primeiro datagrama da publicação 2 | Só a transmissão 2 se repete, com os mesmos identificadores. |
 | Regra de Karn | Confirmação após uma retransmissão e depois um envio sem perda | A primeira não fornece amostra de RTT; o envio seguinte fornece. |
 | Destinos independentes | Um destino com a janela cheia e outro a confirmar | O segundo confirma todas as suas mensagens sem esperar pelo primeiro. |
 | Limite de `drain` | Janela cheia e mensagens em fila, sem ACKs | Retransmite durante o prazo; o fecho para a thread e descarta todos os pendentes. |
 | Prazo de expulsão | Tempos controlados e ACKs repetidos ou desconhecidos | Só o progresso efetivo reinicia o prazo; sem pendentes não há expiração. |
-| Perdas nos dois saltos | 12 publicações G1; perda determinística de um `PUBLISH`, um `DELIVER` e um ACK em cada salto | Todas chegam, com registos repetidos; as retransmissões preservam os bytes. |
+| Perdas nos dois saltos | 12 publicações G1; perda determinística de um `PUBLISH`, um `DELIVER` e um ACK em cada salto | Todas chegam; as retransmissões preservam os bytes. ACKs cumulativos podem evitar repetições causadas apenas por perda de ACKs. |
 | Pausa curta | Subscritor parado 250 ms com `evict_after=1.2`; 40 publicações a 25/s | Mantém a sessão e recebe todas as publicações. |
 | Pausa longa | Subscritor parado além de `evict_after=0.6`; 60 publicações a 30/s | O broker fecha a sessão próximo do prazo e não entrega publicações posteriores ao fecho. |
 | Subscritor inativo | Sem publicações, com `evict_after=0.1` | Mantém a sessão enquanto não existem entregas pendentes. |

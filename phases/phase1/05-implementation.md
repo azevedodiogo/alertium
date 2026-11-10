@@ -55,7 +55,7 @@ A configuração usa `chave = valor`, com comentários iniciados por `#`. As cha
 - As entradas `at` são executadas por instante, preservando a ordem do ficheiro em caso de empate.
 - Subscrições iniciais repetidas usam o maior QoS. Um `SUBSCRIBE` posterior atualiza o QoS para futuras entregas.
 - As entregas já pendentes mantêm o QoS original; atualizar uma subscrição não altera o QoS dessas entregas.
-- Ao cancelar, o broker remove entregas pendentes sem correspondência nos filtros restantes. O subscritor também descarta datagramas atrasados sem interesse ativo.
+- Ao cancelar, o broker remove da fila as entregas ainda não enviadas sem correspondência nos filtros restantes. As já enviadas mantêm-se até confirmação para não deixar lacunas na sequência cumulativa. O subscritor também descarta datagramas atrasados sem interesse ativo.
 - Retirar um fluxo ou fechar o publicador não elimina as entregas já aceites pelo broker para os subscritores.
 - Um registo repetido com o mesmo QoS é aceite. Alterar o QoS de um fluxo registado é recusado; é necessário `UNREGISTER` antes de voltar a registar com outro QoS. Retirar um fluxo ou filtro já ausente é aceite.
 

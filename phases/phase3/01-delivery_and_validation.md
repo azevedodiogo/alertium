@@ -25,6 +25,6 @@ O código de saída é `0` se passar, `1` se houver falhas nos registos e `2` se
 
 Esta validação pressupõe subscrições estáticas, estabelecidas antes das publicações e mantidas durante o ensaio. Configurações com ações `at` são recusadas: os registos, por si só, não mostram os instantes de aceitação das alterações. Ensaios com expulsão, fecho antecipado ou cancelamentos precisam de interpretar também o estado das sessões e as capturas.
 
-Uma validação sem repetições G1 não prova que o recetor as aceita: é preciso provocar perda de ACKs nos testes. Os registos também não provam a independência das filas nem o número de datagramas enviados; essas propriedades exigem testes e capturas.
+Uma validação sem repetições G1 não prova que o recetor as aceita: é preciso provocar uma retransmissão, por exemplo perdendo o último ACK. Com confirmações cumulativas, uma confirmação posterior pode recuperar a anterior sem repetição. Os registos também não provam a independência das filas nem o número de datagramas enviados; essas propriedades exigem testes e capturas.
 
 Os testes específicos de deduplicação, fan-out, seletividade e independência estão descritos na [validação da fase 3](02-tests.md).
