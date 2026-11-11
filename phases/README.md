@@ -21,3 +21,5 @@
 10. [Revisão das fases 1 a 3](phase3/03-review.md): Correções e decisões após a revisão externa.
 
 11. [ACKs cumulativos](phase2/03-cumulative_ack.md): Confirmação cumulativa, máscara seletiva e sequência por destinatário.
+
+12. [Esclarecimentos do professor](phase3/04-teacher_clarifications.md): Regras de `drain`, expulsão, filtros repetidos e entregas G1/G2.

@@ -2,7 +2,9 @@
 
 Executar `python3 -B -m unittest discover -s tests -v`.
 
-Em 2026-11-10 passaram **71 testes** em Linux: os 56 anteriores, oito dos ACKs cumulativos e sete do agrupamento de confirmações. As contagens nas fases anteriores são históricas.
+Em 2026-11-11 passaram **74 testes** em Linux: os 56 anteriores, oito dos ACKs cumulativos, sete do agrupamento de confirmações e três dos esclarecimentos do professor. As contagens nas fases anteriores são históricas.
+
+Os três testes mais recentes verificam o maior QoS para filtros repetidos no arranque e nas ações temporizadas (incluindo cancelar e subscrever para baixar), um novo prazo de expulsão após 10 s sem pendentes e o registo de uma entrega G2 após uma G1 da mesma publicação. Os esclarecimentos estão em [respostas do professor](04-teacher_clarifications.md).
 
 Os oito novos testes cobrem formato de 9 bytes, base zero e máscara, receções fora de ordem, janela limitada pela base cumulativa, ACKs inválidos ou repetidos, sequências por destino, cancelamentos, recuperação de uma confirmação perdida e retransmissão após perda do último ACK. Os sete testes de agrupamento verificam quantidade, temporizador para mensagens isoladas, prazo não adiado, exceções imediatas, independência por origem, fecho/descarte e redução dos datagramas ACK numa rajada sem retransmissões. As decisões estão em [ACKs cumulativos](../phase2/03-cumulative_ack.md).
 

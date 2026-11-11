@@ -35,7 +35,7 @@ O broker recusa um ID que já esteja em uso por outra sessão ativa ou que coinc
 ## Pedidos e respostas
 
 No estado `OPEN`, o publicador pode registar e retirar fluxos.
-O subscritor pode subscrever e cancelar filtros.
+O subscritor pode subscrever e cancelar filtros. Repetir um filtro mantém o maior QoS pedido, tanto na configuração como nas ações `at`. Para reduzir o QoS, cancela-se o filtro e subscreve-se novamente.
 
 - Uma confirmação significa que a operação já foi aplicada, não apenas que os bytes chegaram.
 - Existe no máximo um pedido pendente por sentido da ligação. Esperar pela resposta não impede processar pedidos recebidos no sentido contrário.

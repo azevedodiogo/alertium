@@ -53,7 +53,7 @@ A configuração usa `chave = valor`, com comentários iniciados por `#`. As cha
 - Os fluxos publicam independentemente à taxa `rate`, até atingir `count`.
 - Depois da última publicação, o publicador espera confirmações até ao máximo de `drain`. Termina antes quando todas chegam.
 - As entradas `at` são executadas por instante, preservando a ordem do ficheiro em caso de empate.
-- Subscrições iniciais repetidas usam o maior QoS. Um `SUBSCRIBE` posterior atualiza o QoS para futuras entregas.
+- Subscrições repetidas do mesmo filtro usam sempre o maior QoS, no arranque e durante a execução. Para baixar o QoS, é necessário cancelar e subscrever novamente; a regra afeta novas entregas.
 - As entregas já pendentes mantêm o QoS original; atualizar uma subscrição não altera o QoS dessas entregas.
 - Ao cancelar, o broker remove da fila as entregas ainda não enviadas sem correspondência nos filtros restantes. As já enviadas mantêm-se até confirmação para não deixar lacunas na sequência cumulativa. O subscritor também descarta datagramas atrasados sem interesse ativo.
 - Retirar um fluxo ou fechar o publicador não elimina as entregas já aceites pelo broker para os subscritores.
