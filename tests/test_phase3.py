@@ -12,10 +12,11 @@ from unittest.mock import Mock, patch
 from src.Broker import Broker
 from src.Publisher import Publisher
 from src.Subscriber import Subscriber
-from src.common.Config import BrokerConfig, PublishFlow, PublisherConfig, SubscriberConfig, Subscription, read_config
+from src.common.Config import BrokerConfig, PublishFlow, PublisherConfig, SubscriberConfig, Subscription, TimedAction, read_config
 from src.common.EventCast import EventCast, EventKind, EventMessage, WINDOW_SIZE, decode_event
 from src.common.Logger import Logger
-from src.common.Messages import Role
+from src.common.Messages import Operation, Role
+from src.common.SubControl import SubControl
 from src.common.Runtime import Runtime
 from tools.Validation import validate_logs
 from tests.test_phase1 import ProcessHarness, free_port
@@ -74,6 +75,14 @@ class DeliveryTests(unittest.TestCase):
         self.assertTrue(self.subscriber._record_delivery(message, self.logger))
         self.assertEqual(len(self.path.read_text().splitlines()), 1)
 
+    def test_g2_history_does_not_include_a_previous_g1_delivery(self):
+        self.assertTrue(self.subscriber._record_delivery(EventMessage(EventKind.DELIVER, 1, 42, 1, TEMPERATURE), self.logger))
+        self.assertEqual(self.subscriber.delivered, set())
+        self.assertTrue(self.subscriber._record_delivery(EventMessage(EventKind.DELIVER, 2, 42, 2, TEMPERATURE), self.logger))
+        self.assertFalse(self.subscriber._record_delivery(EventMessage(EventKind.DELIVER, 3, 42, 2, TEMPERATURE), self.logger))
+        self.assertEqual(len(self.path.read_text().splitlines()), 2)
+        self.assertEqual(self.subscriber.delivered, {(TEMPERATURE, 42)})
+
 
 class ApplicationHarness(unittest.TestCase):
     def setUp(self):
@@ -118,6 +127,35 @@ class ApplicationHarness(unittest.TestCase):
     def rows(self, identifier):
         path = self.directory / f"{identifier}.log"
         return [line.split() for line in path.read_text().splitlines()] if path.exists() else []
+
+
+class SubscriptionRulesTests(ApplicationHarness):
+    def test_repeated_initial_and_timed_filters_keep_maximum_until_cancelled(self):
+        broker = self.broker()
+        topic_filter = "north/*"
+        actions = (TimedAction(0, Operation.SUBSCRIBE, topic_filter, 1), TimedAction(0, Operation.UNSUBSCRIBE, topic_filter), TimedAction(0, Operation.SUBSCRIBE, topic_filter, 1), TimedAction(0, Operation.SUBSCRIBE, topic_filter, 2))
+        config = SubscriberConfig(("127.0.0.1", self.control_port), self.directory / "sub1.log", 30, (Subscription(topic_filter, 2), Subscription(topic_filter, 1)), actions)
+        runtime = Runtime(threading.Event())
+        subscriber = Subscriber("sub1", config, runtime)
+        original_request = SubControl.request
+        snapshots = []
+        completed = threading.Event()
+
+        def request(control, operation, *args, **kwargs):
+            response = original_request(control, operation, *args, **kwargs)
+            if control.role == Role.SUBSCRIBER and operation in (Operation.SUBSCRIBE, Operation.UNSUBSCRIBE):
+                with subscriber.lock, broker.lock:
+                    session = broker.identities["sub1"]
+                    snapshots.append((subscriber.filters.get(topic_filter), broker.subscriptions[session].get(topic_filter)))
+                if len(snapshots) == 5:
+                    completed.set()
+            return response
+
+        with patch.object(SubControl, "request", request):
+            thread = runtime.start_thread("test-sub1", lambda: subscriber.run(time.monotonic()))
+            self.applications.append((subscriber, runtime, thread))
+            self.assertTrue(completed.wait(3))
+        self.assertEqual(snapshots, [(2, 2), (2, 2), (None, None), (1, 1), (2, 2)])
 
 
 class FanoutTests(ApplicationHarness):

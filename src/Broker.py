@@ -139,7 +139,7 @@ class Broker:
                 return control.response(message, Reason.INVALID_FIELD)
             filters = self.subscriptions[control]
             if operation == Operation.SUBSCRIBE:
-                filters[message.text] = message.qos
+                filters[message.text] = max(filters.get(message.text, 1), message.qos)
             else:
                 filters.pop(message.text, None)
                 if control.remote_udp is not None:

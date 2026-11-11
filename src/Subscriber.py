@@ -48,7 +48,7 @@ class Subscriber:
                     return
                 with self.lock:
                     if action.operation == Operation.SUBSCRIBE:
-                        self.filters[action.topic_filter] = action.qos
+                        self.filters[action.topic_filter] = max(self.filters.get(action.topic_filter, 1), action.qos)
                     else:
                         self.filters.pop(action.topic_filter, None)
                 self.control.request(action.operation, action.topic_filter, qos=action.qos)
