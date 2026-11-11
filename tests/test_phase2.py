@@ -216,6 +216,24 @@ class TransportTests(unittest.TestCase):
         self.assertFalse(sender.expire(address, 0))
 
 
+    def test_new_delivery_after_idle_starts_a_fresh_eviction_deadline(self):
+        sender = self.transport()
+        sink = self.sink()
+        address = sink.getsockname()
+        sender.send(EventKind.DELIVER, address, TOPIC, 1, 1, b"value=1")
+        sink.recvfrom(65535)
+        with sender.lock, patch("src.common.EventCast.time.monotonic", return_value=90):
+            sender._acknowledged(1, address)
+            self.assertIsNone(sender.outboxes[address].last_progress)
+        with sender.lock, patch("src.common.EventCast.time.monotonic", return_value=100):
+            self.assertFalse(sender.expire(address, 1))
+            sender.send(EventKind.DELIVER, address, TOPIC, 2, 1, b"value=2")
+            self.assertEqual(sender.outboxes[address].last_progress, 100)
+            self.assertFalse(sender.expire(address, 1))
+        with sender.lock, patch("src.common.EventCast.time.monotonic", return_value=100.5):
+            self.assertFalse(sender.expire(address, 1))
+
+
 class LossIntegrationTests(unittest.TestCase):
     def test_data_and_ack_losses_on_both_hops_deliver_every_publication_in_g1(self):
         with tempfile.TemporaryDirectory(prefix="tp2-loss-") as directory:
