@@ -71,13 +71,17 @@ Publicador e subscritor escrevem uma linha por publicação ou entrega:
 
 ## Prazos e término
 
-| Prazo interno | Valor |
-| ------------- | ----- |
-| Ligação inicial ao broker | 5 s |
-| Intervalo entre tentativas iniciais | 50 ms |
-| Resposta a um pedido SubControl | 5 s |
-| Espera máxima pelo fecho na terminação do processo | 1 s |
-| Polling de leitura, aceitação e envio após ligação | 100 ms |
+Estes valores são decisões da implementação, não valores impostos pelo enunciado. Estão definidos em `src/common/SubControl.py`.
+
+| Prazo interno | Valor | Justificação |
+| ------------- | ----- | ------------ |
+| Ligação inicial ao broker | 5 s | Dar margem ao arranque simultâneo dos processos e ao estabelecimento TCP numa rede com atraso e perdas, sem esperar indefinidamente. Todas as tentativas partilham este prazo. |
+| Intervalo entre tentativas iniciais | 50 ms | Voltar a tentar rapidamente quando o broker ainda não está disponível, evitando um ciclo contínuo de tentativas. |
+| Resposta a um pedido SubControl | 5 s | Permitir que o destino processe o pedido e que o TCP recupere perdas. É um prazo separado do estabelecimento TCP, incluindo para `OPEN`. |
+| Espera máxima pelo fecho na terminação do processo | 1 s | Tentar o fecho ordenado sem prolongar a terminação se o outro participante não responder. Fica abaixo da margem de 5 s entre `SIGTERM` e `SIGKILL` prevista no contrato. |
+| Polling de leitura, aceitação e envio após ligação | 100 ms | Limitar o bloqueio dos sockets para verificar regularmente a paragem, sem um ciclo contínuo de consultas. Não é um prazo de inatividade da sessão. |
+
+Os valores exatos são escolhas iniciais, não resultados de uma medição que demonstre serem ótimos. A validação no CORE deve confirmar a sua adequação. Os prazos de ligação e resposta toleram esperas da rede; o de fecho limita a terminação; os intervalos curtos controlam a frequência de novas tentativas e verificações.
 
 Uma leitura ou aceitação sem dados volta a esperar após os 100 ms. Esse intervalo permite verificar a paragem e não expira a sessão. No broker, as sessões são fechadas em paralelo para que o tempo de terminação não cresça um segundo por cliente.
 
