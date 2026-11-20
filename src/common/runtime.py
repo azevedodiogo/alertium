@@ -1,3 +1,5 @@
+"""Cooperative process shutdown and supervision of non-daemon worker threads."""
+
 from collections.abc import Callable
 import threading
 import time
@@ -7,12 +9,14 @@ POLL_INTERVAL = 0.05
 
 
 class Runtime:
+    """Share one stop signal and preserve the first worker failure for the owner."""
+
     def __init__(self, stop: threading.Event, deadline: float | None = None):
         self.stop = stop
         self.deadline = deadline
-        self.lock = threading.Lock()
-        self.threads: list[threading.Thread] = []
-        self.failure: Exception | None = None
+        self._lock = threading.Lock()
+        self._threads: list[threading.Thread] = []
+        self._failure: Exception | None = None
 
     def stopping(self) -> bool:
         return self.stop.is_set() or (
@@ -46,26 +50,26 @@ class Runtime:
                 self.fail(exc)
 
         thread = threading.Thread(name=name, target=execute, daemon=False)
-        with self.lock:
-            self.threads.append(thread)
+        with self._lock:
+            self._threads.append(thread)
         thread.start()
         return thread
 
     def fail(self, error: Exception) -> None:
-        with self.lock:
-            if self.failure is None:
-                self.failure = error
+        with self._lock:
+            if self._failure is None:
+                self._failure = error
         self.stop.set()
 
     def raise_failure(self) -> None:
-        with self.lock:
-            failure = self.failure
+        with self._lock:
+            failure = self._failure
         if failure is not None:
             raise failure
 
     def join_threads(self) -> None:
-        with self.lock:
-            threads = list(self.threads)
+        with self._lock:
+            threads = list(self._threads)
         for thread in threads:
             if thread is not threading.current_thread():
                 thread.join()

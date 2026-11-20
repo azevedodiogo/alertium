@@ -1,15 +1,18 @@
+"""Parse and validate the assignment key=value configuration contract."""
+
 from dataclasses import dataclass
 from ipaddress import IPv4Address
 import math
 from pathlib import Path
 
-from .Messages import Operation, Role, valid_filter, valid_topic
+from ..protocols.subcontrol.messages import Operation, Role
+from .topics import valid_filter, valid_topic
 
 
 Endpoint = tuple[str, int]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PublishFlow:
     topic: str
     qos: int
@@ -17,13 +20,13 @@ class PublishFlow:
     rate: float
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Subscription:
     topic_filter: str
     qos: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class TimedAction:
     seconds: float
     operation: Operation
@@ -31,7 +34,7 @@ class TimedAction:
     qos: int = 1
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class BrokerConfig:
     bind: str
     control_port: int
@@ -41,7 +44,7 @@ class BrokerConfig:
     peers: tuple[Endpoint, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class PublisherConfig:
     broker_control: Endpoint
     log: Path
@@ -50,7 +53,7 @@ class PublisherConfig:
     publish: tuple[PublishFlow, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class SubscriberConfig:
     broker_control: Endpoint
     log: Path
@@ -59,35 +62,35 @@ class SubscriberConfig:
     actions: tuple[TimedAction, ...]
 
 
-def number(value: str, *, positive: bool = False) -> float:
+def _parse_number(value: str, *, positive: bool = False) -> float:
     parsed = float(value)
     if not math.isfinite(parsed) or parsed < 0 or (positive and parsed == 0):
         raise ValueError(f"Invalid nonnegative number: {value}")
     return parsed
 
 
-def port(value: str) -> int:
+def _parse_port(value: str) -> int:
     parsed = int(value)
     if not 1 <= parsed <= 65535:
         raise ValueError(f"Invalid port: {value}")
     return parsed
 
 
-def endpoint(value: str) -> Endpoint:
+def _parse_endpoint(value: str) -> Endpoint:
     address, separator, port_text = value.rpartition(":")
     if not separator:
         raise ValueError(f"Expected IPv4:port: {value}")
-    return str(IPv4Address(address)), port(port_text)
+    return str(IPv4Address(address)), _parse_port(port_text)
 
 
-def qos_value(value: str) -> int:
+def _parse_qos(value: str) -> int:
     parsed = int(value)
     if parsed not in (1, 2):
         raise ValueError("QoS must be 1 or 2")
     return parsed
 
 
-def options(value: str, names: set[str]) -> tuple[str, dict[str, str]]:
+def _parse_options(value: str, names: set[str]) -> tuple[str, dict[str, str]]:
     tokens = value.split()
     if not tokens:
         raise ValueError("Empty configuration value")
@@ -103,6 +106,7 @@ def options(value: str, names: set[str]) -> tuple[str, dict[str, str]]:
 
 
 def read_config(path: Path, role: Role, *, log_override: Path | None = None) -> BrokerConfig | PublisherConfig | SubscriberConfig:
+    """Load one role; log_override is only for validating collected experiment logs."""
     required = {
         Role.BROKER: {"bind", "control_port", "data_port", "duration", "evict_after"},
         Role.PUBLISHER: {"broker_control", "log", "start_after", "drain"},
@@ -130,49 +134,49 @@ def read_config(path: Path, role: Role, *, log_override: Path | None = None) -> 
         raise ValueError(f"Missing configuration keys: {', '.join(missing)}")
 
     def scalar(key: str) -> str:
-        value, _ = options(values[key][0], set())
+        value, _ = _parse_options(values[key][0], set())
         return value
 
     if role == Role.BROKER:
         return BrokerConfig(
-            str(IPv4Address(scalar("bind"))), port(scalar("control_port")),
-            port(scalar("data_port")), number(scalar("duration")),
-            number(scalar("evict_after")), tuple(endpoint(value) for value in values["peer"]),
+            str(IPv4Address(scalar("bind"))), _parse_port(scalar("control_port")),
+            _parse_port(scalar("data_port")), _parse_number(scalar("duration")),
+            _parse_number(scalar("evict_after")), tuple(_parse_endpoint(value) for value in values["peer"]),
         )
 
-    broker = endpoint(scalar("broker_control"))
+    broker = _parse_endpoint(scalar("broker_control"))
     log = log_override if log_override is not None else Path(scalar("log"))
     if not log.is_absolute() or not log.parent.is_dir():
         raise ValueError("The log path must be absolute and its directory must exist")
     if role == Role.PUBLISHER:
         flows = []
         for value in values["publish"]:
-            topic, fields = options(value, {"qos", "count", "rate"})
+            topic, fields = _parse_options(value, {"qos", "count", "rate"})
             count = int(fields["count"])
             if not valid_topic(topic) or count < 0:
                 raise ValueError(f"Invalid publication flow: {value}")
-            flows.append(PublishFlow(topic, qos_value(fields["qos"]), count, number(fields["rate"], positive=True)))
-        return PublisherConfig(broker, log, number(scalar("start_after")), number(scalar("drain")), tuple(flows))
+            flows.append(PublishFlow(topic, _parse_qos(fields["qos"]), count, _parse_number(fields["rate"], positive=True)))
+        return PublisherConfig(broker, log, _parse_number(scalar("start_after")), _parse_number(scalar("drain")), tuple(flows))
 
     subscriptions = []
     for value in values["subscribe"]:
-        topic_filter, fields = options(value, {"qos"})
+        topic_filter, fields = _parse_options(value, {"qos"})
         if not valid_filter(topic_filter):
             raise ValueError(f"Invalid subscription filter: {topic_filter}")
-        subscriptions.append(Subscription(topic_filter, qos_value(fields["qos"])))
+        subscriptions.append(Subscription(topic_filter, _parse_qos(fields["qos"])))
     actions = []
     for value in values["at"]:
         tokens = value.split()
         names = {token.partition("=")[0] for token in tokens[1:]}
         if names not in ({"subscribe", "qos"}, {"unsubscribe"}):
             raise ValueError(f"Invalid timed action: {value}")
-        seconds, fields = options(value, names)
+        seconds, fields = _parse_options(value, names)
         subscribing = "subscribe" in fields
         topic_filter = fields["subscribe" if subscribing else "unsubscribe"]
         if not valid_filter(topic_filter):
             raise ValueError(f"Invalid action filter: {topic_filter}")
         actions.append(TimedAction(
-            number(seconds), Operation.SUBSCRIBE if subscribing else Operation.UNSUBSCRIBE,
-            topic_filter, qos_value(fields["qos"]) if subscribing else 1,
+            _parse_number(seconds), Operation.SUBSCRIBE if subscribing else Operation.UNSUBSCRIBE,
+            topic_filter, _parse_qos(fields["qos"]) if subscribing else 1,
         ))
-    return SubscriberConfig(broker, log, number(scalar("duration")), tuple(subscriptions), tuple(actions))
+    return SubscriberConfig(broker, log, _parse_number(scalar("duration")), tuple(subscriptions), tuple(actions))

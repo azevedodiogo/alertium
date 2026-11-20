@@ -1,3 +1,5 @@
+"""TCP session state, request/response coordination and bounded shutdown."""
+
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
@@ -5,12 +7,11 @@ import socket
 import threading
 import time
 
-from .Config import Endpoint
-from .Messages import (
-    ControlMessage, Function, Operation, ProtocolError, Reason, Role,
-    decode_control, encode_control, valid_identifier,
-)
-from .Runtime import POLL_INTERVAL, Runtime
+from ...common.config import Endpoint
+from .messages import ControlMessage, Function, Operation, Reason, Role, decode_control, encode_control
+from ..errors import ProtocolError
+from ...common.identifiers import valid_identifier
+from ...common.runtime import POLL_INTERVAL, Runtime
 
 
 RESPONSE_TIMEOUT = 5.0
@@ -28,6 +29,8 @@ class SessionState(Enum):
 
 
 class RequestRejected(ProtocolError):
+    """A parsed operation was refused; reason is the one-byte protocol code."""
+
     def __init__(self, reason: int):
         super().__init__(f"SubControl request rejected: reason {reason}")
         self.reason = reason
@@ -42,43 +45,67 @@ class PendingRequest:
 
 
 class SubControl:
+    """Keep one pending request per direction while the reader handles peer requests."""
+
     def __init__(self, connection: socket.socket, identifier: str, role: Role, udp_port: int,
                  on_request: Callable[["SubControl", ControlMessage], ControlMessage] | None = None,
                  on_closed: Callable[["SubControl"], None] | None = None,
                  runtime: Runtime | None = None):
-        self.socket = connection
-        self.socket.settimeout(SOCKET_POLL_INTERVAL)
+        self._socket = connection
+        self._socket.settimeout(SOCKET_POLL_INTERVAL)
         self.identifier = identifier
         self.role = role
         self.udp_port = udp_port
         self.on_request = on_request
         self.on_closed = on_closed
         self.runtime = runtime if runtime is not None else Runtime(threading.Event())
-        self.remote_id = ""
-        self.remote_role: Role | None = None
-        self.remote_udp: Endpoint | None = None
+        self._remote_id = ""
+        self._remote_role: Role | None = None
+        self._remote_udp: Endpoint | None = None
         self._state = SessionState.CLOSED
-        self.state_lock = threading.RLock()
-        self.closed = threading.Event()
-        self.request_lock = threading.Lock()
-        self.send_lock = threading.Lock()
-        self.pending: PendingRequest | None = None
-        self.thread: threading.Thread | None = None
+        self._state_lock = threading.RLock()
+        self._closed = threading.Event()
+        self._request_lock = threading.Lock()
+        self._send_lock = threading.Lock()
+        self._pending: PendingRequest | None = None
+        self._reader_thread: threading.Thread | None = None
+
+    @property
+    def closed(self) -> threading.Event:
+        """Cancellation signal for owners to observe while waiting on other work."""
+        return self._closed
+
+    @property
+    def remote_id(self) -> str:
+        return self._remote_id
+
+    @property
+    def remote_role(self) -> Role | None:
+        return self._remote_role
+
+    @property
+    def remote_udp(self) -> Endpoint | None:
+        return self._remote_udp
+
+    @property
+    def peer_ip(self) -> str:
+        return self._socket.getpeername()[0]
 
     @property
     def state(self) -> SessionState:
-        with self.state_lock:
+        with self._state_lock:
             return self._state
 
     def start(self) -> None:
-        self.thread = self.runtime.start_thread(
-            f"subcontrol-{self.identifier}-{self.socket.fileno()}", self._read_loop,
+        """Start the session reader; TCP delivery never substitutes operation acceptance."""
+        self._reader_thread = self.runtime.start_thread(
+            f"subcontrol-{self.identifier}-{self._socket.fileno()}", self._read_loop,
         )
 
     def send(self, message: ControlMessage) -> None:
         data = encode_control(message)
-        with self.send_lock:
-            self.socket.sendall(data)
+        with self._send_lock:
+            self._socket.sendall(data)
 
     def response(self, request: ControlMessage, reason: Reason | None = None) -> ControlMessage:
         return ControlMessage(
@@ -89,14 +116,15 @@ class SubControl:
 
     def request(self, operation: Operation, text: str = "", udp_port: int = 0,
                 qos: int = 1, timeout: float = RESPONSE_TIMEOUT) -> ControlMessage:
+        """Send an operation and wait for matching success or negation within timeout."""
         deadline = time.monotonic() + timeout
-        if not self.request_lock.acquire(timeout=max(0.0, timeout)):
+        if not self._request_lock.acquire(timeout=max(0.0, timeout)):
             raise TimeoutError("Another SubControl request is still pending")
         pending = PendingRequest(operation)
         try:
-            with self.state_lock:
+            with self._state_lock:
                 expected = SessionState.CLOSED if operation == Operation.OPEN else SessionState.OPEN
-                if self.closed.is_set() or self._state != expected:
+                if self._closed.is_set() or self._state != expected:
                     raise ConnectionError("SubControl session is not ready for this request")
                 if self.runtime.stopping() and operation != Operation.CLOSE:
                     raise InterruptedError("Process is stopping")
@@ -104,7 +132,7 @@ class SubControl:
                     self._state = SessionState.OPENING
                 elif operation == Operation.CLOSE:
                     self._state = SessionState.CLOSING
-                self.pending = pending
+                self._pending = pending
             self.send(ControlMessage(operation, Function.REQUEST, self.role, text, udp_port, qos))
             while not pending.completed.is_set():
                 if self.runtime.stopping() and operation != Operation.CLOSE:
@@ -126,19 +154,19 @@ class SubControl:
             self.abort()
             raise
         finally:
-            with self.state_lock:
-                if self.pending is pending:
-                    self.pending = None
-            self.request_lock.release()
+            with self._state_lock:
+                if self._pending is pending:
+                    self._pending = None
+            self._request_lock.release()
 
     def _read_loop(self) -> None:
         buffer = bytearray()
         try:
-            while not self.closed.is_set():
+            while not self._closed.is_set():
                 decoded = decode_control(buffer)
                 if decoded is None:
                     try:
-                        received = self.socket.recv(4096)
+                        received = self._socket.recv(4096)
                     except socket.timeout:
                         continue
                     if not received:
@@ -149,8 +177,8 @@ class SubControl:
                     continue
                 message, consumed = decoded
                 del buffer[:consumed]
-                with self.state_lock:
-                    if self.remote_role is not None and message.sender != self.remote_role:
+                with self._state_lock:
+                    if self._remote_role is not None and message.sender != self._remote_role:
                         raise ProtocolError("Sender role changed during the session")
                 if message.function == Function.REQUEST:
                     self._handle_request(message)
@@ -162,11 +190,11 @@ class SubControl:
             self.abort()
 
     def _handle_request(self, message: ControlMessage) -> None:
-        with self.state_lock:
+        with self._state_lock:
             close_request = message.operation == Operation.CLOSE and self._state in (
                 SessionState.OPEN, SessionState.CLOSING,
             )
-            closing_locally = self.pending is not None and self.pending.operation == Operation.CLOSE
+            closing_locally = self._pending is not None and self._pending.operation == Operation.CLOSE
             if close_request:
                 self._state = SessionState.CLOSING
             expected = SessionState.CLOSED if message.operation == Operation.OPEN else SessionState.OPEN
@@ -183,28 +211,28 @@ class SubControl:
             if not valid_identifier(message.text) or not 1 <= message.udp_port <= 65535:
                 self.send(self.response(message, Reason.INVALID_FIELD))
                 return
-            address = self.socket.getpeername()[0], message.udp_port
-            with self.state_lock:
-                if self.closed.is_set():
+            address = self._socket.getpeername()[0], message.udp_port
+            with self._state_lock:
+                if self._closed.is_set():
                     return
-                self.remote_id = message.text
-                self.remote_role = message.sender
-                self.remote_udp = address
+                self._remote_id = message.text
+                self._remote_role = message.sender
+                self._remote_udp = address
         if self.on_request is None:
             self.send(self.response(message, Reason.INVALID_ROLE))
             return
         # Application callbacks may acquire broker locks; never hold the session lock here.
         response = self.on_request(self, message)
-        with self.state_lock:
-            if self.closed.is_set():
+        with self._state_lock:
+            if self._closed.is_set():
                 return
             if message.operation == Operation.OPEN and response.function == Function.SUCCESS:
                 self._state = SessionState.OPEN
         self.send(response)
 
     def _handle_response(self, message: ControlMessage) -> None:
-        with self.state_lock:
-            pending = self.pending
+        with self._state_lock:
+            pending = self._pending
             if pending is None or pending.operation != message.operation:
                 raise ProtocolError("Unexpected SubControl response")
             if pending.completed.is_set():
@@ -219,9 +247,9 @@ class SubControl:
                 if message.operation == Operation.OPEN:
                     if message.sender != Role.BROKER or not valid_identifier(message.text) or not message.udp_port:
                         raise ProtocolError("Invalid OPEN response")
-                    self.remote_id = message.text
-                    self.remote_role = message.sender
-                    self.remote_udp = self.socket.getpeername()[0], message.udp_port
+                    self._remote_id = message.text
+                    self._remote_role = message.sender
+                    self._remote_udp = self._socket.getpeername()[0], message.udp_port
                     self._state = SessionState.OPEN
                 elif message.operation == Operation.CLOSE:
                     self._state = SessionState.CLOSED
@@ -231,35 +259,37 @@ class SubControl:
             self.abort()
 
     def abort(self) -> None:
-        with self.state_lock:
-            if self.closed.is_set():
+        """Close immediately and release waiting requests before notifying the owner."""
+        with self._state_lock:
+            if self._closed.is_set():
                 return
             self._state = SessionState.CLOSED
-            self.closed.set()
-            if self.pending is not None and not self.pending.completed.is_set():
-                self.pending.failure = ConnectionError("SubControl connection closed")
-                self.pending.completed.set()
+            self._closed.set()
+            if self._pending is not None and not self._pending.completed.is_set():
+                self._pending.failure = ConnectionError("SubControl connection closed")
+                self._pending.completed.set()
         try:
-            self.socket.shutdown(socket.SHUT_RDWR)
+            self._socket.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
-        self.socket.close()
+        self._socket.close()
         if self.on_closed is not None:
             self.on_closed(self)
 
     def close(self) -> None:
+        """Attempt orderly CLOSE once, then release the socket and reader thread."""
         deadline = time.monotonic() + CLOSE_TIMEOUT
         try:
             if self.state == SessionState.OPEN:
                 self.request(Operation.CLOSE, timeout=CLOSE_TIMEOUT)
             elif self.state == SessionState.CLOSING:
-                self.closed.wait(max(0.0, deadline - time.monotonic()))
+                self._closed.wait(max(0.0, deadline - time.monotonic()))
         except (OSError, ProtocolError):
             pass
         finally:
             self.abort()
-            if self.thread is not None and self.thread is not threading.current_thread():
-                self.thread.join()
+            if self._reader_thread is not None and self._reader_thread is not threading.current_thread():
+                self._reader_thread.join()
 
 
 def connect(identifier: str, role: Role, udp_port: int, address: Endpoint,

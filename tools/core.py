@@ -14,8 +14,8 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.common.Config import read_config
-from src.common.Messages import Role
+from src.common.config import read_config
+from src.protocols.subcontrol.messages import Role
 
 
 def configure(path: Path, delay: float, loss: float) -> None:
@@ -63,7 +63,7 @@ def run_experiment(arguments) -> int:
         original = source / name
         contents = original.read_text()
         if role != "broker":
-            contents = "\n".join(f"log={directory / (node + '.log')}" if line.strip().startswith("log=") or line.strip().startswith("log =") else line for line in contents.splitlines()) + "\n"
+            contents = "\n".join(f"log={directory / (node + '.log')}" if line.partition("=")[0].strip() == "log" else line for line in contents.splitlines()) + "\n"
             validation.extend((f"--validate-{role}", node, str(directory / f"{node}.conf"), str(directory / f"{node}.log")))
         config = directory / f"{node}.conf"
         config.write_text(contents)

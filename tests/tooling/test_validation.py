@@ -4,12 +4,12 @@ import sys
 import tempfile
 import unittest
 
-from src.common.Config import PublishFlow, PublisherConfig, SubscriberConfig, Subscription, TimedAction
-from src.common.Messages import Operation
-from tools.Validation import read_log, validate_logs
+from src.common.config import PublishFlow, PublisherConfig, SubscriberConfig, Subscription, TimedAction
+from src.protocols.subcontrol.messages import Operation
+from tools.validation import read_log, validate_logs
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 TOPIC = "north/station7/temperature"
 
 
@@ -23,7 +23,7 @@ class LogValidationTests(unittest.TestCase):
 
     def log(self, identifier, publications):
         path = self.directory / f"{identifier}.log"
-        path.write_text("".join(f"1700000000000 {identifier} {topic} {message_id}\n" for topic, message_id in publications), encoding="utf-8")
+        path.write_text("".join(f"1700000000000 {identifier} {topic} {publication_id}\n" for topic, publication_id in publications), encoding="utf-8")
         return path
 
     def publisher(self, identifier="pub1", topic=TOPIC, qos=2, publications=None):

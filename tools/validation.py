@@ -1,9 +1,13 @@
+"""Compare collected logs against static configured interests and effective QoS."""
+
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.common.Config import PublisherConfig, SubscriberConfig, read_config
-from src.common.Messages import Role, matches_filter, valid_identifier, valid_topic
+from src.common.config import PublisherConfig, SubscriberConfig, read_config
+from src.protocols.subcontrol.messages import Role
+from src.common.identifiers import valid_identifier
+from src.common.topics import matching_qos, valid_topic
 
 
 PublicationKey = tuple[str, str]
@@ -43,13 +47,13 @@ def read_log(path: Path, identifier: str) -> Counter[PublicationKey]:
             fields = line.split()
             if len(fields) != 4:
                 raise ValueError(f"{path}:{number}: expected four log fields")
-            timestamp, sender, topic, message_id = fields
+            timestamp, sender, topic, publication_id = fields
             if sender != identifier or not valid_topic(topic):
                 raise ValueError(f"{path}:{number}: invalid participant ID or topic")
-            if not timestamp.isascii() or not timestamp.isdecimal() or not message_id.isascii() or not message_id.isdecimal() or not 1 <= int(message_id) < 2 ** 32:
+            if not timestamp.isascii() or not timestamp.isdecimal() or not publication_id.isascii() or not publication_id.isdecimal() or not 1 <= int(publication_id) < 2 ** 32:
                 raise ValueError(f"{path}:{number}: invalid timestamp or publication ID")
             # Preserve the original ID string: both logs must use the same representation.
-            publications[topic, message_id] += 1
+            publications[topic, publication_id] += 1
     return publications
 
 
@@ -73,10 +77,10 @@ def validate_logs(publishers: dict[str, PublisherConfig], subscribers: dict[str,
             expected_counts[flow.topic] += flow.count
         rows = read_log(config.log, identifier)
         observed_counts: Counter[str] = Counter()
-        for (topic, message_id), count in rows.items():
+        for (topic, publication_id), count in rows.items():
             observed_counts[topic] += count
             if count > 1:
-                publisher_errors.append(f"{identifier}: publication repeated in source log: {topic} {message_id}")
+                publisher_errors.append(f"{identifier}: publication repeated in source log: {topic} {publication_id}")
         for topic in expected_counts.keys() | observed_counts.keys():
             if expected_counts[topic] != observed_counts[topic]:
                 publisher_errors.append(f"{identifier}: {topic}: expected {expected_counts[topic]} publications, logged {observed_counts[topic]}")
@@ -92,9 +96,9 @@ def validate_logs(publishers: dict[str, PublisherConfig], subscribers: dict[str,
         expected: dict[PublicationKey, int] = {}
         for key in publications:
             topic, _ = key
-            matching = [qos for topic_filter, qos in filters.items() if matches_filter(topic_filter, topic)]
-            if matching and topic in flow_qos:
-                expected[key] = min(flow_qos[topic], max(matching))
+            qos = matching_qos(filters, topic)
+            if qos and topic in flow_qos:
+                expected[key] = min(flow_qos[topic], qos)
         delivered = read_log(config.log, identifier)
         missing = sum(delivered[key] == 0 for key in expected)
         unexpected = sum(count for key, count in delivered.items() if key not in expected)

@@ -11,12 +11,13 @@ PROCESS_STARTED = time.monotonic()
 if sys.version_info < (3, 10):
     raise SystemExit("Python 3.10 or newer is required")
 
-from .Broker import Broker
-from .Publisher import Publisher
-from .Subscriber import Subscriber
-from .common.Config import BrokerConfig, PublisherConfig, SubscriberConfig, read_config
-from .common.Messages import Role, valid_identifier
-from .common.Runtime import Runtime
+from .nodes.broker import Broker
+from .nodes.publisher import Publisher
+from .nodes.subscriber import Subscriber
+from .common.config import BrokerConfig, PublisherConfig, SubscriberConfig, read_config
+from .protocols.subcontrol.messages import Role
+from .common.identifiers import valid_identifier
+from .common.runtime import Runtime
 
 
 def run(role: Role, identifier: str, config: BrokerConfig | PublisherConfig | SubscriberConfig) -> None:
