@@ -29,3 +29,5 @@
 14. [Controlo de congestionamento](phase2/05-congestion_control.md): Slow Start, AIMD e recuperação independente por destinatário.
 
 15. [Qualidade do código](phase3/05-code_quality.md): Nomenclatura, responsabilidades e eficiência sem mudar os mecanismos.
+
+16. [Preparação da fase 4](phase4/01-plan.md): Sessões entre brokers, propagação de interesses e ensaios previstos.
