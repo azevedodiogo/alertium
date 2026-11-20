@@ -40,7 +40,7 @@ O broker identifica um emissor UDP pelo IP da sessão TCP e pela porta anunciada
 - O publicador executa cada fluxo numa thread. Os clientes recebem TCP e UDP em threads separadas.
 - Um lock protege os dados do broker. O encaminhamento usa uma cópia dos destinatários e realiza os envios fora desse lock.
 - Cada sessão tem locks para o estado, a serialização de pedidos e a escrita TCP. A thread de leitura continua a responder enquanto outra espera pela confirmação de um pedido.
-- O EventCast protege o contador e as transmissões pendentes. O Logger protege a escrita e o flush de cada linha.
+- O EventCast protege as janelas por destinatário e a agenda de prazos. Cada janela possui as suas filas e transmissões pendentes. O Logger protege a escrita e o flush de cada linha.
 - A paragem usa eventos. O fecho TCP usa `shutdown` para desbloquear leituras. A thread UDP termina antes de o seu socket ser fechado.
 
 ## Configuração e execução
@@ -71,7 +71,7 @@ Publicador e subscritor escrevem uma linha por publicação ou entrega:
 
 ## Prazos e término
 
-Estes valores são decisões da implementação, não valores impostos pelo enunciado. Estão definidos em `src/common/SubControl.py`.
+Estes valores são decisões da implementação, não valores impostos pelo enunciado. Estão definidos em `src/protocols/subcontrol/session.py`.
 
 | Prazo interno | Valor | Justificação |
 | ------------- | ----- | ------------ |

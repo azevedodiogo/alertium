@@ -4,13 +4,14 @@ Esta fase acrescenta retransmissões nos dois saltos e expulsão de subscritores
 
 ## Janela e filas
 
-Usa-se retransmissão seletiva (*selective repeat*) no emissor: ACKs cumulativos com máscara identificam o que chegou e só os pendentes expirados se repetem. O recetor guarda o número cumulativo e uma máscara de 32 bits; não guarda conteúdo para ordenar entregas, porque não se exige entrega por ordem.
+Usa-se retransmissão seletiva (*selective repeat*) no emissor: ACKs cumulativos com máscara identificam o que chegou e retransmitem-se os pendentes cujo prazo expirou ou cuja perda é indicada por confirmações seletivas posteriores. O recetor guarda o número cumulativo e uma máscara de 32 bits; não guarda conteúdo para ordenar entregas, porque não se exige entrega por ordem.
 
-- Podem existir **32 transmissões em trânsito por destinatário**. O limite é interno, definido por `WINDOW_SIZE` em `common/EventCast.py`.
+- Podem existir **32 transmissões em trânsito por destinatário**. O limite é interno, definido por `WINDOW_SIZE` em `protocols/eventcast/reliability.py`.
 - As novas mensagens ficam numa fila FIFO quando a janela está cheia. Só recebem número no primeiro envio. Para cada destino, a sequência enviada fica limitada às 32 posições seguintes à base cumulativa.
 - A máscara permite retirar pendentes recebidos fora de ordem, mas não permite enviar além dessas 32 posições enquanto existir uma lacuna na base. Assim, o recetor consegue representar todo o estado numa máscara de 32 bits.
+- A janela de congestionamento começa em um e cresce com Slow Start/AIMD, até 32. Novos envios também respeitam esse limite; as [decisões de congestionamento](05-congestion_control.md) definem as reduções e a recuperação.
 - Cada destinatário tem fila, janela e estimativa de RTT próprias. Um destinatário sem ACKs não impede os restantes de progredir.
-- Só se retransmitem as mensagens cujo prazo expirou. O datagrama é reenviado com os mesmos bytes e identificadores.
+- Retransmitem-se pendentes por timeout ou por Fast Retransmit: três transmissões posteriores distintas confirmadas permitem uma tentativa antecipada. O datagrama é reenviado com os mesmos bytes e identificadores. As regras estão nas [decisões de Fast Retransmit](04-fast_retransmit.md).
 - Não se preserva a ordem de entrega. Em QoS 1 não se eliminam repetições: o broker volta a encaminhar uma publicação repetida e o subscritor volta a registá-la.
 
 A fila é guardada em memória, sem limite fixo de entradas. A janela limita o tráfego em trânsito, não o total de mensagens guardadas. Esta escolha mantém a geração à taxa configurada; a expulsão liberta as filas de subscritores que deixam de confirmar.
@@ -39,11 +40,11 @@ A atualização usa o `SRTT` anterior no cálculo de `RTTVAR`. A fórmula e a ex
 | RTO mínimo | 200 ms | Evitar retransmissões demasiado rápidas perante variações pequenas. |
 | RTO máximo | 2 s | Manter tentativas regulares durante os testes e as pausas de subscritores. |
 | Granularidade usada no cálculo | 1 ms | Evitar uma margem de variação nula. |
-| Verificação dos prazos | Até 50 ms entre verificações | Equilibrar reação e atividade da thread. |
+| Agendamento de envio e ACKs | Próximo prazo numa heap por destino | Acordar quando há trabalho ou quando expira um prazo, evitando percorrer destinos inativos. |
 
 O mínimo de 200 ms dá margem sobre um RTT de 100 ms; num caminho com mais atraso, a estimativa aumenta o RTO. O máximo de 2 s permite novas tentativas antes de `evict_after=5` no cenário CORE. Sob RTT superior ao máximo podem ocorrer retransmissões desnecessárias: os valores devem ser revistos com medições.
 
-Cada transmissão guarda o seu próprio prazo. Ao retransmitir, duplica o intervalo dessa transmissão até ao máximo de 2 s. ACKs posteriores sem retransmissão atualizam a estimativa para os novos envios. Não há um número máximo de tentativas: aplicam-se `drain`, `evict_after`, `duration` e o fecho das sessões.
+Cada transmissão guarda o seu próprio prazo. Após timeout, recupera-se uma transmissão de cada vez nesse destino, evitando uma rajada de retransmissões após reduzir a janela; os outros destinos continuam a progredir. Ao retransmitir por timeout, duplica o intervalo dessa transmissão até ao máximo de 2 s. O Fast Retransmit mantém o intervalo e reinicia o prazo a partir do reenvio. ACKs posteriores sem retransmissão atualizam a estimativa para os novos envios. Não há um número máximo de tentativas: aplicam-se `drain`, `evict_after`, `duration` e o fecho das sessões.
 
 ## ACKs
 
@@ -78,7 +79,7 @@ Novas publicações e ACKs duplicados não reiniciam o prazo. A expiração é d
 
 Cada EventCast tem uma thread de receção e outra de envio e retransmissão. O broker tem ainda uma thread de verificação de `evict_after`.
 
-`send()` apenas coloca a mensagem em fila. Assim, o broker consegue aceitar as entregas sob o seu lock sem fazer envios UDP nesse caminho. A thread de envio usa o lock do EventCast para impedir que um envio concorra com a remoção da mesma transmissão. Não mantém o lock global do broker.
+`send()` apenas coloca a mensagem em fila; `send_many()` faz o mesmo para vários destinatários, partilhando a preparação dos bytes por QoS. A thread de envio consulta uma heap de prazos e só visita os destinos com trabalho ou temporizadores vencidos. O fecho acorda essa thread mesmo quando não há temporizadores. Assim, o broker consegue aceitar as entregas sob o seu lock sem fazer envios UDP nesse caminho. A thread de envio usa o lock do EventCast para impedir que um envio concorra com a remoção da mesma transmissão. Não mantém o lock global do broker.
 
 ## Exemplo de perda de um ACK
 

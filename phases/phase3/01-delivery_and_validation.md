@@ -10,7 +10,7 @@
 - Mantém-se a confirmação simples; não se acrescenta um handshake ao EventCast. A recuperação após reinícios fica para a melhoria de persistência, depois dos requisitos obrigatórios.
 - As filas, janelas e os temporizadores por destinatário mantêm a independência entre subscritores.
 
-O broker guarda os filtros num dicionário por sessão. Usa os filtros ativos no momento de cada receção de `PUBLISH`, incluindo retransmissões, conforme confirmado pelo professor. Percorre os subscritores e os seus filtros, calcula o maior QoS correspondente e coloca uma única entrega na fila de cada subscritor interessado. A pesquisa é linear no número de subscritores e filtros, suficiente para a dimensão atual e simples de verificar. Uma trie poderá ser avaliada na fase 4, sem decisão de a implementar agora. A correspondência usa o tópico completo ou o prefixo anterior ao `*`, incluindo a barra, para distinguir `north/*` de tópicos em `northern/`.
+O broker mantém um índice de subscritores por filtro e o registo inverso por sessão. Para cada tópico válido consulta apenas três entradas: o tópico completo, `região/estação/*` e `região/*`. Junta os interessados com o maior QoS e coloca uma única entrega na fila de cada um. Usa os filtros ativos no momento de cada receção, incluindo retransmissões. `common/topics.py` partilha esta correspondência com o subscritor e o validador; o prefixo inclui a barra, distinguindo `north/*` de `northern/`.
 
 ## Validação dos registos
 
@@ -20,7 +20,7 @@ A validação corre depois de todos os participantes terminarem, através de `to
 python3 /caminho/TP2/tools/validate.py --validate-publisher pub1 /caminho/TP2/core/publisher.conf /caminho/pub1.log --validate-subscriber sub1 /caminho/TP2/core/subscriber.conf /caminho/sub1.log
 ```
 
-Cada opção recebe `ID CONFIG LOG` e pode repetir-se. Os registos recolhidos têm de estar acessíveis à ferramenta; o broker não precisa de os ler nem de terminar depois dos clientes. A lógica está em `tools/Validation.py`, para futura reutilização na visualização.
+Cada opção recebe `ID CONFIG LOG` e pode repetir-se. Os registos recolhidos têm de estar acessíveis à ferramenta; o broker não precisa de os ler nem de terminar depois dos clientes. A lógica está em `tools/validation.py`, para futura reutilização na visualização.
 
 O código de saída é `0` se passar, `1` se houver falhas nos registos e `2` se os dados de entrada forem inválidos. A invocação dos três papéis mantém apenas os argumentos do contrato.
 

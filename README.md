@@ -1,6 +1,6 @@
 # CC — TP2
 
-Implementação das fases 1 a 3: um broker, sessões SubControl/TCP e EventCast/UDP com ACKs cumulativos agrupados e máscara seletiva, retransmissões adaptativas, janela de 32 mensagens por destinatário, expulsão por `evict_after` e entregas G1/G2 para vários subscritores. Usa threads e não tem dependências externas. Requer Python 3.10 ou superior num sistema Linux.
+Implementação das fases 1 a 3: um broker, sessões SubControl/TCP e EventCast/UDP com ACKs cumulativos agrupados e máscara seletiva, Fast Retransmit, retransmissões adaptativas, Slow Start e AIMD com janela até 32 mensagens por destinatário, expulsão por `evict_after` e entregas G1/G2 para vários subscritores. Usa threads e não tem dependências externas. Requer Python 3.10 ou superior num sistema Linux.
 
 ## Executar
 
@@ -17,6 +17,8 @@ python3 -B -m unittest discover -s tests -v
 ```
 
 Os testes automáticos usam apenas sockets locais e processos temporários. A validação na rede do enunciado é feita no CORE.
+
+Em `tests/`, `unit/` cobre componentes isolados, `protocols/` testa o SubControl e o EventCast, `integration/` verifica os cenários com vários participantes e `tooling/` cobre a validação dos registos. Os auxiliares partilhados estão em `support/`.
 
 ## Documentação
 

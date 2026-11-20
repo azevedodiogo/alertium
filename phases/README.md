@@ -23,3 +23,9 @@
 11. [ACKs cumulativos](phase2/03-cumulative_ack.md): Confirmação cumulativa, máscara seletiva e sequência por destinatário.
 
 12. [Esclarecimentos do professor](phase3/04-teacher_clarifications.md): Regras de `drain`, expulsão, filtros repetidos e entregas G1/G2.
+
+13. [Fast Retransmit](phase2/04-fast_retransmit.md): Deteção de lacunas por confirmações seletivas e retransmissão antes do timeout.
+
+14. [Controlo de congestionamento](phase2/05-congestion_control.md): Slow Start, AIMD e recuperação independente por destinatário.
+
+15. [Qualidade do código](phase3/05-code_quality.md): Nomenclatura, responsabilidades e eficiência sem mudar os mecanismos.

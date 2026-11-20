@@ -12,7 +12,7 @@ O número cumulativo `C` confirma tudo de `1` até `C`. Pode ser `0` quando falt
 
 - A numeração de transmissão é independente por destinatário e por sessão, começando em `1`. O identificador de publicação mantém-se de ponta a ponta.
 - Uma mensagem só recebe número de transmissão ao sair da fila pela primeira vez. Retransmissões preservam todos os bytes.
-- O emissor envia apenas as 32 posições seguintes à base cumulativa. A máscara retira pendentes já recebidos, mas uma lacuna continua a limitar o avanço da janela, para não ultrapassar a capacidade da máscara do recetor.
+- O emissor envia apenas as 32 posições seguintes à base cumulativa e, desde 2026-11-20, respeita também a [janela de congestionamento](05-congestion_control.md), que começa em um. A máscara retira pendentes já recebidos, mas uma lacuna continua a limitar o avanço da janela, para não ultrapassar a capacidade da máscara do recetor.
 - O recetor guarda o número cumulativo e a máscara depois de a aplicação tratar a mensagem. Não guarda conteúdos para reordenar entregas.
 - Repetições continuam a chegar à aplicação: G1 volta a registar, enquanto G2 mantém a deduplicação de publicações no subscritor. O estado de confirmação de transmissões não elimina repetições G1.
 - ACKs de outro endereço ou que afirmem confirmar sequências ainda não enviadas são ignorados. Uma confirmação antiga não faz recuar a base. Só novas confirmações de pendentes reiniciam `evict_after`.
@@ -25,7 +25,7 @@ O fecho ou a expulsão descarta todo o estado da sessão, incluindo filas, pende
 
 ## Temporizadores e agrupamento de ACKs
 
-Mantêm-se os temporizadores adaptativos e a retransmissão apenas dos pendentes expirados. Cada ACK fornece no máximo uma amostra de RTT; se abranger alguma nova confirmação de uma transmissão retransmitida, não se usa como amostra, pela ambiguidade da confirmação cumulativa.
+Mantêm-se os temporizadores adaptativos. Além da recuperação por timeout, a revisão de 2026-11-20 acrescenta [Fast Retransmit](04-fast_retransmit.md), usando três transmissões posteriores distintas confirmadas para antecipar o reenvio de uma lacuna. Cada ACK fornece no máximo uma amostra de RTT; se abranger alguma nova confirmação de uma transmissão retransmitida, não se usa como amostra, pela ambiguidade da confirmação cumulativa.
 
 Depois da versão inicial com ACK imediato, implementou-se o agrupamento, também em 2026-11-10:
 

@@ -1,29 +1,26 @@
 # Arquitetura do código
 
-O código está organizado por papel, com os protocolos e utilitários partilhados em `common/` para evitar duplicação.
+O código separa os papéis em `nodes/`, os protocolos em `protocols/` e os serviços partilhados em `common/`. Os módulos usam nomes em `snake_case`, as classes usam `PascalCase` e o estado interno usa o prefixo `_`. O código e as docstrings estão em inglês e os registos de decisões estão em português.
 
-Os módulos de `src/` têm as seguintes responsabilidades:
-
-| Ficheiro | Responsabilidade |
+| Módulo em `src/` | Responsabilidade |
 |---|---|
-| `__main__.py` | Ler os argumentos e iniciar o papel escolhido com a configuração indicada. |
-| `__init__.py` | Identificar os pacotes Python, tanto em `src/` como em `common/`. |
-| `Broker.py` | Gerir sessões, fluxos e subscrições e encaminhar publicações. |
-| `Publisher.py` | Gerar e enviar as publicações definidas na configuração. |
-| `Subscriber.py` | Gerir subscrições e receber e registar entregas. |
-| `common/Config.py` | Ler e validar os ficheiros de configuração. |
-| `common/Messages.py` | Definir os campos comuns, validar tópicos e filtros e codificar e descodificar mensagens SubControl. |
-| `common/SubControl.py` | Gerir as sessões, a comunicação de controlo sobre TCP e os prazos de resposta. |
-| `common/EventCast.py` | Codificar e descodificar mensagens EventCast e transportar publicações e confirmações sobre UDP; a fase 2 acrescenta filas, retransmissões e RTO adaptativo. |
-| `common/Logger.py` | Escrever os registos no formato obrigatório, com flush por linha. |
-| `common/Runtime.py` | Coordenar a paragem, supervisionar as threads e aguardar o seu término. |
+| `__main__.py` | Ler argumentos, iniciar o papel e coordenar os sinais do processo. |
+| `nodes/broker.py` | Gerir sessões e registos e encaminhar para os subscritores interessados. |
+| `nodes/publisher.py` | Gerar publicações à taxa configurada e esperar pelo `drain`. |
+| `nodes/subscriber.py` | Aplicar subscrições, registar entregas e eliminar repetições apenas em G2. |
+| `common/config.py` | Ler e validar configurações imutáveis. |
+| `protocols/subcontrol/messages.py` | Definir operações e mensagens SubControl e codificar/descodificar os seus bytes. |
+| `protocols/subcontrol/session.py` | Gerir sessões TCP e coordenar pedidos, respostas e fecho. |
+| `protocols/eventcast/messages.py` | Codificar/descodificar datagramas EventCast e preparar dados reutilizáveis. |
+| `protocols/eventcast/transport.py` | Gerir sockets UDP, threads, filas e execução dos prazos. |
+| `protocols/eventcast/reliability.py` | Guardar janelas por destino, ACKs, RTO e congestionamento. |
+| `protocols/eventcast/deadlines.py` | Agendar o próximo trabalho de cada destino através de uma heap. |
+| `protocols/errors.py` | Definir o erro de protocolo partilhado pelos dois protocolos. |
+| `common/topics.py` | Validar tópicos/filtros e indexar interesses para correspondência direta. |
+| `common/identifiers.py` | Validar identificadores de nó e segmentos de tópicos. |
+| `common/logger.py` | Escrever o formato obrigatório, com flush por linha. |
+| `common/runtime.py` | Supervisionar threads e coordenar a paragem. |
 
-Cada processo usa threads da biblioteca padrão e sockets diretos.
+Cada processo usa threads da biblioteca padrão e sockets diretos. O broker tem uma thread de aceitação TCP, uma por sessão TCP e outra de expulsão. Cada EventCast tem uma thread de receção e outra de envio e temporizadores. O publicador acrescenta uma thread por fluxo.
 
-- O broker tem uma thread para aceitar ligações TCP, uma por sessão TCP e outra para receber UDP.
-- Cada cliente tem uma thread de receção TCP e outra de receção UDP.
-- O publicador usa ainda uma thread por fluxo.
-
-O estado partilhado é protegido por locks. As esperas por mensagens ou confirmações não mantêm o lock global do broker adquirido.
-
-Na [fase 2](../phase2/01-reliability.md), cada EventCast passa a ter também uma thread de envio e retransmissão; o broker acrescenta uma thread de verificação de `evict_after`.
+O broker protege as alterações de encaminhamento e a inserção nas filas com o mesmo lock. Cada transporte protege o seu estado, mas chama a aplicação fora desse lock. As threads que esperam por confirmações não mantêm o lock global do broker. Os detalhes de fiabilidade estão na [fase 2](../phase2/01-reliability.md).

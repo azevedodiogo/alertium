@@ -11,11 +11,11 @@ Em 2026-11-03 passaram **39 testes** em Linux com Python 3.12.3: os 28 anteriore
 | Teste novo | Condições | Resultado observado |
 | --- | --- | --- |
 | Estimativa de RTO | Amostras controladas de RTT e variação | Cálculo e limites de 200 ms a 2 s corretos. |
-| Janela e fila | 35 mensagens para um destino sem ACKs | Saem 32; as restantes aguardam. Só um ACK válido de um envio pendente liberta uma posição. |
+| Janela e fila | 35 mensagens para um destino sem ACKs | Com a janela de congestionamento previamente crescida até 32, saem 32; as restantes aguardam. Só um ACK válido de um envio pendente liberta uma posição. |
 | Retransmissão seletiva | Cinco mensagens; perde-se o primeiro datagrama da publicação 2 | Só a transmissão 2 se repete, com os mesmos identificadores. |
 | Regra de Karn | Confirmação após uma retransmissão e depois um envio sem perda | A primeira não fornece amostra de RTT; o envio seguinte fornece. |
 | Destinos independentes | Um destino com a janela cheia e outro a confirmar | O segundo confirma todas as suas mensagens sem esperar pelo primeiro. |
-| Limite de `drain` | Janela cheia e mensagens em fila, sem ACKs | Retransmite durante o prazo; o fecho para a thread e descarta todos os pendentes. |
+| Limite de `drain` | Janela cheia e mensagens em fila, sem ACKs | Retransmite durante o prazo; após timeout, recupera uma mensagem de cada vez. O fecho para a thread e descarta todos os pendentes. |
 | Prazo de expulsão | Tempos controlados e ACKs repetidos ou desconhecidos | Só o progresso efetivo reinicia o prazo; sem pendentes não há expiração. |
 | Perdas nos dois saltos | 12 publicações G1; perda determinística de um `PUBLISH`, um `DELIVER` e um ACK em cada salto | Todas chegam; as retransmissões preservam os bytes. ACKs cumulativos podem evitar repetições causadas apenas por perda de ACKs. |
 | Pausa curta | Subscritor parado 250 ms com `evict_after=1.2`; 40 publicações a 25/s | Mantém a sessão e recebe todas as publicações. |
@@ -28,7 +28,7 @@ Os testes de perdas usam sockets reais em loopback e descartam datagramas na sa�
 
 Usar a [topologia e instruções](../../core/README.md) existentes, com 5% de perdas e 50 ms de atraso nas quatro ligações entre routers, nos dois sentidos. As configurações publicam 200 mensagens G1 a 20/s.
 
-Confirmar nos registos os pares tópico/identificador: todas as publicações devem aparecer no subscritor que permaneça ativo durante o teste; em G1 podem aparecer mais de uma vez. Na captura, confirmar a sessão antes dos dados, os ACKs por salto, várias mensagens em trânsito e a retransmissão apenas dos pendentes expirados.
+Confirmar nos registos os pares tópico/identificador: todas as publicações devem aparecer no subscritor que permaneça ativo durante o teste; em G1 podem aparecer mais de uma vez. Na captura, confirmar a sessão antes dos dados, os ACKs por salto, várias mensagens em trânsito e a retransmissão seletiva dos pendentes por timeout ou Fast Retransmit.
 
 Repetir com o subscritor parado por menos e por mais de `evict_after=5`. No primeiro caso, deve recuperar; no segundo, o broker deve fechar o TCP e deixar de lhe enviar novas publicações. Comparar também uma execução sem perdas.
 
