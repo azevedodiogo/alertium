@@ -6,7 +6,9 @@ from src.common.config import read_config
 from src.protocols.subcontrol.messages import Operation, Role
 
 
+# Verifica a leitura da configuração no formato do enunciado.
 class ConfigurationTests(unittest.TestCase):
+    # Verifica que a leitura preserva as declarações repetidas e opções com nome.
     def test_configuration_preserves_repeated_entries_and_named_options(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "subscriber.conf"

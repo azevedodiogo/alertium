@@ -1,4 +1,4 @@
-"""Generate publications at the configured rate and drain accepted transmissions."""
+# Geração à taxa configurada e escoamento dos envios pendentes.
 
 import threading
 import time
@@ -13,9 +13,9 @@ from ..common.runtime import POLL_INTERVAL, Runtime
 from ..protocols.subcontrol.session import SubControl, connect
 
 
+# Gera publicações independentemente do congestionamento e das retransmissões.
 class Publisher:
-    """Keep generation independent of network-window and retransmission delays."""
-
+    # Inicializa o publicador e o contador partilhado de IDs de publicação.
     def __init__(self, identifier: str, config: PublisherConfig, runtime: Runtime):
         self.identifier = identifier
         self.config = config
@@ -23,6 +23,7 @@ class Publisher:
         self._id_lock = threading.Lock()
         self._next_publication_id = 1
 
+    # Abre a sessão, executa os fluxos e espera pelos ACKs pendentes antes de fechar.
     def run(self, started: float) -> None:
         logger = Logger(self.config.log, self.identifier)
         events = EventCast(runtime=self.runtime)
@@ -55,6 +56,7 @@ class Publisher:
             events.close()
             logger.close()
 
+    # Regista cada tópico uma vez e exige o mesmo QoS nos seus fluxos.
     def _register_flows(self, control: SubControl) -> None:
         registered: dict[str, int] = {}
         for flow in self.config.publish:
@@ -66,6 +68,7 @@ class Publisher:
             control.request(Operation.REGISTER, flow.topic, qos=flow.qos)
             registered[flow.topic] = flow.qos
 
+    # Gera e regista publicações segundo a quantidade e a taxa do fluxo.
     def _publish_flow(self, flow: PublishFlow, first_publication: float, control: SubControl, events: EventCast, logger: Logger) -> None:
         for index in range(flow.count):
             if not self.runtime.wait_until(first_publication + index / flow.rate, control.closed):

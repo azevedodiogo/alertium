@@ -1,4 +1,4 @@
-"""Subscriber control actions and delivery logging with QoS 2 deduplication."""
+# Ações de subscrição e registo de entregas com eliminação de duplicados em G2.
 
 from functools import partial
 import threading
@@ -13,9 +13,9 @@ from ..common.runtime import Runtime
 from ..protocols.subcontrol.session import SessionState, SubControl, connect
 
 
+# Gere os filtros e regista entregas com eliminação de duplicados em G2.
 class Subscriber:
-    """Apply filters before logging; only G2 consults the publication history."""
-
+    # Inicializa os filtros, o histórico de entregas e a sessão.
     def __init__(self, identifier: str, config: SubscriberConfig, runtime: Runtime):
         self.identifier = identifier
         self.config = config
@@ -25,6 +25,7 @@ class Subscriber:
         self._delivered_publications: set[tuple[str, int]] = set()
         self._control: SubControl | None = None
 
+    # Abre a sessão, aplica as subscrições e recebe entregas até à paragem.
     def run(self, started: float) -> None:
         logger = Logger(self.config.log, self.identifier)
         events = EventCast(runtime=self.runtime)
@@ -44,6 +45,7 @@ class Subscriber:
             events.close()
             logger.close()
 
+    # Instala os filtros iniciais com o maior QoS configurado para cada um.
     def _subscribe_initial(self) -> None:
         initial: dict[str, int] = {}
         for subscription in self.config.subscribe:
@@ -55,6 +57,7 @@ class Subscriber:
                 self._filters[topic_filter] = qos
             self._control.request(Operation.SUBSCRIBE, topic_filter, qos=qos)
 
+    # Executa as alterações agendadas a partir do arranque do processo.
     def _apply_actions(self, started: float) -> None:
         for action in sorted(self.config.actions, key=lambda item: item.seconds):
             if not self.runtime.wait_until(started + action.seconds, self._control.closed):
@@ -66,6 +69,7 @@ class Subscriber:
                     self._filters.pop(action.topic_filter, None)
             self._control.request(action.operation, action.topic_filter, qos=action.qos)
 
+    # Valida a origem da entrega, trata-a e confirma a transmissão.
     def _receive_delivery(self, events: EventCast, logger: Logger, message: EventMessage, address: Endpoint) -> None:
         control = self._control
         if message.kind != EventKind.DELIVER or control is None or address != control.remote_udp or control.state != SessionState.OPEN:
@@ -73,16 +77,17 @@ class Subscriber:
         self._record_delivery(message, logger)
         events.acknowledge(message, address)
 
+    # Regista uma entrega que corresponda aos filtros e suprime repetições em G2.
     def _record_delivery(self, message: EventMessage, logger: Logger) -> bool:
         with self._lock:
             if not matching_qos(self._filters, message.topic):
                 return False
-            # G1 never consults or updates the duplicate-detection state.
+            # Em G1, o histórico de duplicados fica intocado.
             if message.qos == 2:
                 key = message.topic, message.publication_id
                 if key in self._delivered_publications:
                     return False
-            # Logger.write() flushes before the publication is marked as delivered.
+            # Logger.write() descarrega a linha antes de a publicação ser marcada como entregue.
             logger.write(message.topic, message.publication_id)
             if message.qos == 2:
                 self._delivered_publications.add(key)

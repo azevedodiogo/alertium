@@ -1,4 +1,4 @@
-"""Parse and validate the assignment key=value configuration contract."""
+# Lê e valida a configuração chave=valor definida no enunciado.
 
 from dataclasses import dataclass
 from ipaddress import IPv4Address
@@ -12,6 +12,7 @@ from .topics import valid_filter, valid_topic
 Endpoint = tuple[str, int]
 
 
+# Descreve o tópico, QoS, quantidade e taxa de um fluxo.
 @dataclass(frozen=True, slots=True)
 class PublishFlow:
     topic: str
@@ -20,12 +21,14 @@ class PublishFlow:
     rate: float
 
 
+# Descreve uma subscrição inicial e o QoS pedido.
 @dataclass(frozen=True, slots=True)
 class Subscription:
     topic_filter: str
     qos: int
 
 
+# Descreve uma alteração de subscrição agendada a partir do arranque.
 @dataclass(frozen=True, slots=True)
 class TimedAction:
     seconds: float
@@ -34,6 +37,7 @@ class TimedAction:
     qos: int = 1
 
 
+# Guarda os endereços de escuta, prazos e vizinhos do broker.
 @dataclass(frozen=True, slots=True)
 class BrokerConfig:
     bind: str
@@ -44,6 +48,7 @@ class BrokerConfig:
     peers: tuple[Endpoint, ...]
 
 
+# Guarda o endereço do broker, prazos, registo e fluxos do publicador.
 @dataclass(frozen=True, slots=True)
 class PublisherConfig:
     broker_control: Endpoint
@@ -53,6 +58,7 @@ class PublisherConfig:
     publish: tuple[PublishFlow, ...]
 
 
+# Guarda o endereço do broker, registo, filtros e ações do subscritor.
 @dataclass(frozen=True, slots=True)
 class SubscriberConfig:
     broker_control: Endpoint
@@ -62,6 +68,7 @@ class SubscriberConfig:
     actions: tuple[TimedAction, ...]
 
 
+# Lê uma duração ou taxa finita e aplica o limite inferior pedido.
 def _parse_number(value: str, *, positive: bool = False) -> float:
     parsed = float(value)
     if not math.isfinite(parsed) or parsed < 0 or (positive and parsed == 0):
@@ -69,6 +76,7 @@ def _parse_number(value: str, *, positive: bool = False) -> float:
     return parsed
 
 
+# Lê uma porta TCP ou UDP válida e diferente de zero.
 def _parse_port(value: str) -> int:
     parsed = int(value)
     if not 1 <= parsed <= 65535:
@@ -76,6 +84,7 @@ def _parse_port(value: str) -> int:
     return parsed
 
 
+# Separa um endereço IPv4 normalizado da respetiva porta.
 def _parse_endpoint(value: str) -> Endpoint:
     address, separator, port_text = value.rpartition(":")
     if not separator:
@@ -83,6 +92,7 @@ def _parse_endpoint(value: str) -> Endpoint:
     return str(IPv4Address(address)), _parse_port(port_text)
 
 
+# Lê uma das duas garantias de entrega suportadas.
 def _parse_qos(value: str) -> int:
     parsed = int(value)
     if parsed not in (1, 2):
@@ -90,6 +100,7 @@ def _parse_qos(value: str) -> int:
     return parsed
 
 
+# Lê o primeiro valor e valida os nomes das opções.
 def _parse_options(value: str, names: set[str]) -> tuple[str, dict[str, str]]:
     tokens = value.split()
     if not tokens:
@@ -105,8 +116,8 @@ def _parse_options(value: str, names: set[str]) -> tuple[str, dict[str, str]]:
     return tokens[0], result
 
 
+# Carrega e valida a configuração de um papel.
 def read_config(path: Path, role: Role, *, log_override: Path | None = None) -> BrokerConfig | PublisherConfig | SubscriberConfig:
-    """Load one role; log_override is only for validating collected experiment logs."""
     required = {
         Role.BROKER: {"bind", "control_port", "data_port", "duration", "evict_after"},
         Role.PUBLISHER: {"broker_control", "log", "start_after", "drain"},
@@ -133,6 +144,7 @@ def read_config(path: Path, role: Role, *, log_override: Path | None = None) -> 
     if missing:
         raise ValueError(f"Missing configuration keys: {', '.join(missing)}")
 
+    # Lê uma opção obrigatória que deve ocorrer uma única vez.
     def scalar(key: str) -> str:
         value, _ = _parse_options(values[key][0], set())
         return value

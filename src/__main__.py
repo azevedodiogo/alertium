@@ -20,12 +20,14 @@ from .common.identifiers import valid_identifier
 from .common.runtime import Runtime
 
 
+# Executa o papel escolhido com prazo de paragem e tratamento de sinais.
 def run(role: Role, identifier: str, config: BrokerConfig | PublisherConfig | SubscriberConfig) -> None:
     stop = threading.Event()
     deadline = PROCESS_STARTED + config.duration if isinstance(config, (BrokerConfig, SubscriberConfig)) else None
     runtime = Runtime(stop, deadline)
     previous_handlers = {}
 
+    # Sinaliza a paragem do participante e das suas threads.
     def handle_signal(signum, frame) -> None:
         stop.set()
 
@@ -50,6 +52,7 @@ def run(role: Role, identifier: str, config: BrokerConfig | PublisherConfig | Su
     runtime.raise_failure()
 
 
+# Lê os argumentos e carrega a configuração do papel selecionado.
 def main() -> None:
     parser = argparse.ArgumentParser(description="Environmental publish/subscribe system")
     parser.add_argument("role", choices=("broker", "publisher", "subscriber"))
