@@ -8,11 +8,14 @@ from src.protocols.eventcast.messages import EventKind, EventMessage, decode_eve
 from src.protocols.subcontrol.session import SessionState
 
 
+# Verifica as decisões de encaminhamento do broker sem rede real.
 class BrokerTests(unittest.TestCase):
+    # Verifica que o broker usa o QoS registado para encaminhar a publicação.
     def test_broker_uses_registered_qos_instead_of_the_publish_flag(self):
         broker = object.__new__(Broker)
         broker._lock = threading.RLock()
         broker._events = Mock()
+        broker._peering = Mock(neighbors=())
         publisher = Mock(state=SessionState.OPEN)
         subscriber = Mock(state=SessionState.OPEN, remote_udp=("127.0.0.1", 40002))
         address = ("127.0.0.1", 40001)
