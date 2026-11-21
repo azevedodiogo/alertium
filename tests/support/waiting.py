@@ -1,6 +1,7 @@
 import time
 
 
+# Sonda a condição até ser satisfeita ou até expirar o prazo monótono.
 def wait_for(predicate, timeout=3):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
