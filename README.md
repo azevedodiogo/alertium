@@ -1,12 +1,14 @@
 # CC — TP2
 
-Implementação das fases 1 a 3: um broker, sessões SubControl/TCP e EventCast/UDP com ACKs cumulativos agrupados e máscara seletiva, Fast Retransmit, retransmissões adaptativas, Slow Start e AIMD com janela até 32 mensagens por destinatário, expulsão por `evict_after` e entregas G1/G2 para vários subscritores. Usa threads e não tem dependências externas. Requer Python 3.10 ou superior num sistema Linux.
+Sistema de publicação e subscrição com SubControl/TCP e EventCast/UDP. Suporta um broker ou três brokers em linha, encaminhamento seletivo por interesses, entregas G1/G2, retransmissão seletiva e controlo de congestionamento por destino. Usa threads da biblioteca padrão. Requer Python 3.10 ou superior num sistema Linux.
 
 ## Executar
 
 Executar os três papéis nos respetivos nós da topologia CORE, seguindo as [instruções e configurações](core/README.md). O exemplo publica 200 leituras G1 numa rede com perdas e atraso.
 
 O cenário da [fase 3](core/phase3/README.md) usa os três publicadores e seis subscritores da mesma topologia, com filtros e garantias diferentes. A validação dos registos corre depois do ensaio, através de `tools/validate.py`.
+
+O cenário da [fase 4](core/phase4/README.md) liga os três brokers que já existem na topologia e distribui os clientes pelos três.
 
 O `run.sh` pode ser invocado por caminho absoluto a partir de outra diretoria. O caminho passado a `--config` e o caminho `log` devem ser absolutos.
 
@@ -24,7 +26,7 @@ Em `tests/`, `unit/` cobre componentes isolados, `protocols/` testa o SubControl
 
 As decisões e os formatos dos protocolos estão em [phases](phases/README.md).
 
-As regras e os testes de fiabilidade estão na [fase 2](phases/phase2/01-reliability.md). As ligações entre brokers ficam para a fase 4. A validação real no CORE ainda está pendente.
+As regras de fiabilidade estão na [fase 2](phases/phase2/01-reliability.md) e o encaminhamento entre brokers nas [decisões da fase 4](phases/phase4/02-decisions.md). Os [resultados no CORE](phases/phase4/03-results.md) incluem os registos de entrega e o tráfego por vizinhança.
 
 ## Entrega
 

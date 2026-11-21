@@ -25,18 +25,18 @@ Cada mensagem começa por um byte de controlo, apresentado dos bits mais signifi
 
 - `PUBLISH`: a flag transporta o QoS do fluxo para permitir a sua leitura nas capturas. O broker usa sempre o valor registado por `REGISTER`, mesmo que a flag seja diferente.
 - `DELIVER`: a flag indica a garantia efetiva da entrega ao subscritor.
-- `FORWARD`: a flag indica a garantia da transmissão entre brokers. O cálculo dessa garantia fica para a fase 4.
+- `FORWARD`: a flag transporta o QoS do registo original. A entrega ao subscritor aplica o QoS efetivo.
 - `ACK`: a flag é enviada a `0` e ignorada; o ACK confirma transmissões desse destinatário, independentemente do QoS.
 
 O QoS de `DELIVER` é `min(QoS do fluxo, max(QoS dos filtros correspondentes))`. Filtros sobrepostos originam uma só entrega por subscritor. Em QoS 1, publicações repetidas são registadas novamente; em QoS 2, o subscritor elimina repetições.
 
 ### Reservado
 
-Os cinco bits reservados são enviados a `0`. Datagramas com algum desses bits a `1` são descartados.
+Os cinco bits abaixo do QoS são enviados a `0` no formato original. Na fase 4, o bit 4 indica a variante compacta de `FORWARD`; os quatro bits abaixo dele ficam reservados.
 
 ## Publicações, entregas e encaminhamentos
 
-`PUBLISH`, `DELIVER` e `FORWARD` usam os mesmos campos:
+`PUBLISH`, `DELIVER` e `FORWARD` em texto usam os mesmos campos:
 
 | Campo, pela ordem de transmissão | Tamanho |
 | -------------------------------- | ------- |
@@ -70,4 +70,4 @@ O broker confirma depois de encaminhar para os interessados locais. O subscritor
 
 Estas confirmações permitem terminar o `drain` do publicador assim que o broker confirmou tudo. A fase 1 apenas envia e confirma; a [fase 2](../phase2/01-reliability.md) acrescenta retransmissão adaptativa e filas. O formato atual incorpora a revisão de ACKs cumulativos de 2026-11-10 e substitui o ACK individual anterior de 5 bytes; não existe compatibilidade entre os dois formatos.
 
-O código reconhece o formato de `FORWARD`, mas o encaminhamento entre brokers só será implementado na fase 4.
+O formato compacto e a confirmação de retransmissões entre brokers estão nas [decisões da fase 4](../phase4/02-decisions.md).

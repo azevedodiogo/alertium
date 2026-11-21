@@ -7,7 +7,7 @@ Revisão de 2026-11-20, preservando formatos binários, parâmetros, garantias e
 - Módulos Python em `snake_case` e classes em `PascalCase`. `publication_id` identifica os dados de ponta a ponta; `transmission_id` é a sequência por destinatário. O nome `message_id` mantém-se na especificação do registo obrigatório.
 - Em `src/protocols/eventcast/`, `messages.py` trata os bytes, `reliability.py` trata as janelas e os estimadores, `transport.py` coordena o socket e as threads e `deadlines.py` agenda os prazos. A correspondência dos filtros fica em `src/common/topics.py`.
 - Filas, sockets, locks e estado das sessões são internos. O transporte expõe operações como `send`, `send_many`, `acknowledge`, `drain` e `close`, além de contagens de leitura. O broker devolve cópias das subscrições para diagnóstico.
-- Docstrings curtas descrevem contratos e responsabilidades; os comentários explicam sobretudo sincronização e regras que não são evidentes no código.
+- Comentários breves em português descrevem as classes, funções e métodos. Dentro das definições, explicam sobretudo a sincronização e as regras menos evidentes no código.
 
 ## Eficiência
 

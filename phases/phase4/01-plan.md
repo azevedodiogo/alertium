@@ -63,16 +63,20 @@
 
 Ligar três brokers em linha usando a topologia CORE existente. Cada broker conhece apenas os vizinhos imediatos configurados em `peer`. A proposta é propagar interesses e encaminhar publicações apenas para onde há subscritores.
 
-- **Sessão entre brokers.** Uma sessão SubControl por par de vizinhos, usada nos dois sentidos. Com endereços concretos configurados nos dois lados, propõe-se que inicie o broker cujo par IP/porta TCP seja menor, comparado numericamente. O `OPEN` identifica o emissor como broker e permite trocar as portas UDP. Falta confirmar como tratar endereços de escuta genéricos ou configurações assimétricas.
+As regras, os formatos e os limites aplicados na implementação estão nas [decisões da fase 4](02-decisions.md).
+
+- **Sessão entre brokers.** Uma sessão SubControl por par de vizinhos, usada nos dois sentidos. Inicia o menor par IP/porta TCP. O `OPEN` identifica o broker e troca as portas UDP.
 - **Anúncio de interesses.** Anunciar filtros de subscrição com `ANNOUNCE` e retirá-los com `WITHDRAW`. Para cada filtro e vizinho, anunciar o maior QoS entre os interesses locais e os aprendidos pelos outros vizinhos. Anunciar novamente substitui o QoS anterior, inclusive quando desce. Retirar quando deixa de haver interesse naquela direção. Manter os filtros exatos e os wildcards tal como foram pedidos.
 - **Encaminhamento.** Enviar um `FORWARD` por vizinho interessado, mesmo quando vários filtros correspondem. Excluir o vizinho de origem. A publicação conserva o tópico, o identificador de publicação e o QoS do registo. Cada salto atribui a sua sequência e usa a fiabilidade EventCast existente. O broker de destino calcula o QoS de cada entrega a partir dos filtros locais e do QoS original.
-- **Fecho e falha.** Quando uma sessão termina, remover os interesses aprendidos por ela, atualizar os anúncios aos outros vizinhos e limpar as filas do vizinho. Falta escolher o prazo para declarar falha de um vizinho que deixa de confirmar e decidir se haverá reconexão durante o ensaio.
+- **Retransmissões entre brokers.** Um `FORWARD` já aceite é identificado pela sessão e pela sequência de transmissão. Se chegar novamente, repetir o ACK sem criar novas entregas nem novos reencaminhamentos. A primeira aceitação só é confirmada depois de enfileirar o trabalho correspondente. As garantias G1 e G2 continuam a ser aplicadas na entrega ao subscritor.
+- **IDs de tópicos.** Três IDs de 2 bytes e valor `0` para o wildcard final. Um dicionário por sentido de cada sessão, declarado e confirmado pelo SubControl.
+- **Fecho e falha.** Limites por vizinho para as filas e para o tempo sem progresso. O fecho descarta os pendentes e retira os interesses aprendidos nessa sessão.
 
-Uma subscrição distante passa a receber quando o anúncio chega ao broker que encaminha nessa direção. Convém explicitar se a confirmação local significa apenas que a subscrição foi instalada ou também que os anúncios já foram aplicados. As duas opções têm custos de latência diferentes.
+A confirmação do pedido indica a alteração local. Uma subscrição distante passa a receber quando o anúncio chega ao broker que encaminha nessa direção.
 
 ### Ordem de implementação
 
 1. Ligar dois brokers e testar uma única sessão, a troca das portas UDP e o fecho.
 2. Propagar alterações de interesse pelos três brokers e verificar o estado antes e depois de um cancelamento.
-3. Ligar o encaminhamento `FORWARD` à janela por vizinho e testar entregas locais e remotas com G1 e G2.
+3. Ligar o encaminhamento `FORWARD` à janela por vizinho. Testar entregas locais e remotas em G1 e G2 e verificar que perder um ACK entre brokers não duplica o trabalho no salto seguinte.
 4. Ensaiar no CORE com subscrição tardia, cancelamento, filtros sobrepostos e perdas. Guardar logs e capturas e contar, por ligação lógica, o tráfego de controlo, os reencaminhamentos e as retransmissões. Comparar com o mínimo de saltos necessário e com o custo que teria o flooding.

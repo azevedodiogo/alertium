@@ -31,3 +31,7 @@
 15. [Qualidade do código](phase3/05-code_quality.md): Nomenclatura, responsabilidades e eficiência sem mudar os mecanismos.
 
 16. [Preparação da fase 4](phase4/01-plan.md): Sessões entre brokers, propagação de interesses e ensaios previstos.
+
+17. [Decisões da fase 4](phase4/02-decisions.md): Encaminhamento, limites por vizinho, deduplicação e formatos entre brokers.
+
+18. [Resultados da fase 4](phase4/03-results.md): Registos de entrega, capturas CORE e custo por ligação.

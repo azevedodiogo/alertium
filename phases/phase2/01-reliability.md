@@ -29,17 +29,17 @@ Na primeira amostra `R`, inicializam-se `SRTT = R` e `RTTVAR = R / 2`. Nas segui
 ```text
 RTTVAR = 3/4 × RTTVAR + 1/4 × |SRTT - R|
 SRTT   = 7/8 × SRTT + 1/8 × R
-RTO    = SRTT + max(1 ms, 4 × RTTVAR)
+RTO    = SRTT + max(20 ms + 1 ms, 4 × RTTVAR)
 ```
 
-A atualização usa o `SRTT` anterior no cálculo de `RTTVAR`. A fórmula e a exclusão das amostras ambíguas seguem o mecanismo descrito na [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298.html#section-2). Os limites abaixo são escolhas nossas para o EventCast, diferentes dos limites TCP dessa RFC.
+A atualização usa o `SRTT` anterior no cálculo de `RTTVAR`. A estimativa e a exclusão das amostras ambíguas seguem o mecanismo descrito na [RFC 6298](https://www.rfc-editor.org/rfc/rfc6298.html#section-2). Na fase 4, acrescentou-se uma margem mínima para o agrupamento de ACKs. Uma amostra obtida a partir do último datagrama de um grupo pode medir um ACK imediato e subestimar o tempo de espera por um ACK isolado.
 
 | Parâmetro | Valor | Justificação |
 | --- | --- | --- |
 | RTO inicial | 1 s | Permitir a primeira medição sem pressupor o RTT da rede. |
 | RTO mínimo | 200 ms | Evitar retransmissões demasiado rápidas perante variações pequenas. |
 | RTO máximo | 2 s | Manter tentativas regulares durante os testes e as pausas de subscritores. |
-| Granularidade usada no cálculo | 1 ms | Evitar uma margem de variação nula. |
+| Margem mínima usada no cálculo | 21 ms | Cobrir até 20 ms de agrupamento de ACKs mais 1 ms de granularidade. |
 | Agendamento de envio e ACKs | Próximo prazo numa heap por destino | Acordar quando há trabalho ou quando expira um prazo, evitando percorrer destinos inativos. |
 
 O mínimo de 200 ms dá margem sobre um RTT de 100 ms; num caminho com mais atraso, a estimativa aumenta o RTO. O máximo de 2 s permite novas tentativas antes de `evict_after=5` no cenário CORE. Sob RTT superior ao máximo podem ocorrer retransmissões desnecessárias: os valores devem ser revistos com medições.

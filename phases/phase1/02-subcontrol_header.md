@@ -83,7 +83,7 @@ O ID é o argumento `--id` do participante, por exemplo `pub1` ou `broker1`. É 
 
 `REGISTER` e `UNREGISTER` são pedidos do publicador.
 `SUBSCRIBE` e `UNSUBSCRIBE` são pedidos do subscritor.
-`ANNOUNCE` e `WITHDRAW` são pedidos do broker, previstos para a fase 4 e ainda não aceites na fase 1.
+Os pedidos de broker `OPEN`, `ANNOUNCE` e `WITHDRAW` têm campos adicionais na [fase 4](../phase4/02-decisions.md).
 
 ### Respostas
 

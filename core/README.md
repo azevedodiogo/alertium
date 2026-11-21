@@ -2,9 +2,9 @@
 
 O ficheiro `topology.xml` representa a topologia da secção 5.1: quatro routers em anel, cinco switches e os endereços fixados no enunciado. Os routers usam o modelo `router` e os restantes hosts o modelo `PC`, com os serviços por omissão do CORE.
 
-Esta página descreve o cenário com um publicador e um subscritor. O cenário de vários publicadores e subscritores G1/G2 está em [phase3](phase3/README.md), usando a mesma topologia.
+Esta página descreve o cenário com um publicador e um subscritor. A mesma topologia serve os cenários [com vários clientes](phase3/README.md) e [com três brokers](phase4/README.md).
 
-O formato segue o [leitor XML do CORE 7.5.2](https://github.com/coreemu/core/blob/release-7.5.2/daemon/core/xml/corexml.py). A topologia ainda não foi executada no CORE neste ambiente.
+O formato segue o [leitor XML do CORE 7.5.2](https://github.com/coreemu/core/blob/release-7.5.2/daemon/core/xml/corexml.py). A topologia foi usada no ensaio da fase 4 em Docker.
 
 As quatro ligações entre routers estão configuradas para testes da fase 2: **5% de perdas e 50 ms de atraso por ligação, nos dois sentidos**. No XML, o atraso é indicado em microssegundos (`delay="50000"`) e a perda em percentagem (`loss="5.0"`). Para repetir a validação da fase 1 sem perdas nem atraso, colocar estes dois valores a `0`.
 
