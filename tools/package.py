@@ -1,4 +1,4 @@
-"""Create the submission ZIP with run.sh and src at its root."""
+# Cria o ZIP de entrega com run.sh e src na raiz.
 
 import argparse
 from pathlib import Path
@@ -8,6 +8,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 
 
+# Reúne os ficheiros da entrega num ZIP com run.sh na raiz.
 def build_archive(output: Path, final: bool = False) -> None:
     report = ROOT / "relatorio.pdf"
     if final and not report.is_file():
@@ -24,8 +25,9 @@ def build_archive(output: Path, final: bool = False) -> None:
                 archive.write(path, path.relative_to(ROOT))
 
 
+# Lê o turno e o grupo e cria o ZIP de entrega pedido.
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description='Create the submission ZIP with run.sh and src at its root.')
     parser.add_argument("--turn", required=True, type=int)
     parser.add_argument("--group", required=True, type=int)
     parser.add_argument("--final", action="store_true")

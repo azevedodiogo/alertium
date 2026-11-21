@@ -34,13 +34,11 @@ Confirmar os canais da sessão no contentor. O programa usa `<session-dir>/<nome
 python3 /caminho/TP2/tools/core.py run --phase 3 --session-dir /tmp/pycore.SESSAO --output /resultados/fase3-perdas --capture r1:eth0
 ```
 
-Para as fases 1 e 2, usar `--phase 1` ou `--phase 2`: lançam broker1, sub1 e pub1 com as configurações de `core/`. A fase 3 usa os dez participantes de `core/phase3/`. As condições da rede são escolhidas antes, pelo comando `network`.
+As fases 1 e 2 usam as configurações de `core/`. A fase 3 usa `core/phase3/`. A [fase 4](../core/phase4/README.md) usa os três brokers e captura por omissão nas suas interfaces. Com `--phase 4 --timed`, o lançador valida os registos estáticos e deixa o registo de `sub6` para comparação com a captura. As condições da rede são escolhidas antes, pelo comando `network`.
 
 O lançador verifica acesso às configurações e conectividade, inicia as capturas antes das aplicações, lança broker/subscritores/publicadores sem intervenção manual e espera pelo término. Gera cópias das configurações com logs na pasta de resultados, valida-os no fim e guarda condições, PIDs e saídas de terminal. A pasta de resultados tem de ser nova para não misturar ensaios. As durações e `start_after` continuam a vir das configurações; os 5 s da fase 3 dão margem para estabelecer as subscrições, a confirmar na captura.
 
 Repetir `--capture NÓ:INTERFACE` para recolher mais ligações, sobretudo na fase 4. A interface `r1:eth0` corresponde à ligação r1–r2 da topologia atual. Nos ensaios de pausas, usar os PIDs guardados para enviar `SIGSTOP`/`SIGCONT` no respetivo nó, ou os terminais CORE; interpretar as faltas com o instante de expulsão. O validador estático não transforma uma expulsão esperada num resultado positivo.
-
-Estas ferramentas ainda precisam de ser executadas na instalação CORE em Docker do grupo. Ter o lançador preparado não constitui um ensaio realizado.
 
 ## Wireshark
 
@@ -50,7 +48,7 @@ Carregar `tools/protocols.lua` na pasta de plugins pessoais do Wireshark, ou usa
 tshark -X lua_script:tools/protocols.lua -r /resultados/fase3-perdas/r1-eth0.pcap -V
 ```
 
-O dissector usa TCP 7310 e UDP 7311. Mostra operações, respostas, identificadores, comprimentos e QoS, incluindo o número cumulativo e a máscara dos ACKs de 9 bytes; trata fragmentação e várias mensagens SubControl no mesmo segmento. No `PUBLISH`, o QoS é informativo: o broker continua a confiar no `REGISTER`. Usar «Decode As» para portas diferentes. A validação no Wireshark/CORE permanece pendente.
+O dissector usa TCP 7310 e UDP 7311. Trata fragmentação e várias mensagens SubControl no mesmo segmento. Mostra a porta TCP anunciada por brokers, os subtipos de anúncio, `FORWARD` em texto e por IDs, e o número cumulativo e a máscara do ACK. Usar «Decode As» para portas diferentes.
 
 ## Entrega
 
