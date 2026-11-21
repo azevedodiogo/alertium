@@ -1,4 +1,4 @@
-"""Compare collected logs against static configured interests and effective QoS."""
+# Compara os registos recolhidos com os filtros estáticos e o QoS efetivo.
 
 from collections import Counter
 from dataclasses import dataclass
@@ -13,6 +13,7 @@ from src.common.topics import matching_qos, valid_topic
 PublicationKey = tuple[str, str]
 
 
+# Guarda as entregas esperadas, diferenças e repetições de um subscritor.
 @dataclass(frozen=True)
 class SubscriberResult:
     identifier: str
@@ -23,21 +24,25 @@ class SubscriberResult:
     g1_repeats: int
     g2_repeats: int
 
+    # Verifica se o subscritor recebeu as entregas esperadas e respeitou G2.
     @property
     def passed(self) -> bool:
         return self.missing == 0 and self.unexpected == 0 and self.g2_repeats == 0
 
 
+# Reúne os resultados de subscritores e os erros nos registos de publicadores.
 @dataclass(frozen=True)
 class ValidationResult:
     subscribers: tuple[SubscriberResult, ...]
     publisher_errors: tuple[str, ...]
 
+    # Verifica se todos os participantes passaram a validação.
     @property
     def passed(self) -> bool:
         return not self.publisher_errors and all(result.passed for result in self.subscribers)
 
 
+# Valida as linhas e conta-as por tópico e ID de publicação.
 def read_log(path: Path, identifier: str) -> Counter[PublicationKey]:
     if not valid_identifier(identifier):
         raise ValueError(f"Invalid participant ID: {identifier}")
@@ -52,11 +57,12 @@ def read_log(path: Path, identifier: str) -> Counter[PublicationKey]:
                 raise ValueError(f"{path}:{number}: invalid participant ID or topic")
             if not timestamp.isascii() or not timestamp.isdecimal() or not publication_id.isascii() or not publication_id.isdecimal() or not 1 <= int(publication_id) < 2 ** 32:
                 raise ValueError(f"{path}:{number}: invalid timestamp or publication ID")
-            # Preserve the original ID string: both logs must use the same representation.
+            # Preserva o texto original do ID para comparar a mesma representação nos registos.
             publications[topic, publication_id] += 1
     return publications
 
 
+# Compara os registos de publicadores e subscritores com a configuração e o QoS.
 def validate_logs(publishers: dict[str, PublisherConfig], subscribers: dict[str, SubscriberConfig]) -> ValidationResult:
     if not publishers or not subscribers:
         raise ValueError("Provide at least one publisher and one subscriber")
@@ -108,6 +114,7 @@ def validate_logs(publishers: dict[str, PublisherConfig], subscribers: dict[str,
     return ValidationResult(tuple(results), tuple(publisher_errors))
 
 
+# Carrega os registos recolhidos e apresenta os resultados no terminal.
 def validate_run(publishers: list[list[str]], subscribers: list[list[str]]) -> int:
     try:
         participants = []

@@ -23,7 +23,9 @@ from tests.support.waiting import wait_for
 TOPIC = "north/station7/temperature"
 
 
+# Testa a recuperação de dados e ACKs nos dois saltos entre clientes e broker.
 class LossIntegrationTests(unittest.TestCase):
+    # Verifica a entrega completa em G1 com perdas deliberadas nos dois saltos.
     def test_data_and_ack_losses_on_both_hops_deliver_every_publication_in_g1(self):
         with tempfile.TemporaryDirectory(prefix="tp2-loss-") as directory:
             directory = Path(directory)
@@ -36,6 +38,7 @@ class LossIntegrationTests(unittest.TestCase):
             fault_lock = threading.Lock()
             original_send = EventCast._send_datagram
 
+            # Descarta e regista a primeira transmissão selecionada para cada perda.
             def send_with_losses(events, data, target):
                 message = decode_event(data)
                 key = None
@@ -55,6 +58,7 @@ class LossIntegrationTests(unittest.TestCase):
                 if not lost:
                     original_send(events, data, target)
 
+            # Inicia a aplicação numa thread e regista-a para a limpeza.
             def launch(application_class, identifier, config):
                 runtime = Runtime(threading.Event())
                 application = application_class(identifier, config, runtime)
@@ -72,6 +76,7 @@ class LossIntegrationTests(unittest.TestCase):
                     self.assertFalse(publisher_thread.is_alive())
                     publisher_runtime.raise_failure()
 
+                    # Verifica se o broker recebeu confirmações de todas as entregas em fila.
                     def all_deliveries_confirmed():
                         with broker._events._lock:
                             return broker._events.is_drained
@@ -82,7 +87,7 @@ class LossIntegrationTests(unittest.TestCase):
                     self.assertEqual(len(published), 12)
                     self.assertEqual({tuple(row[2:]) for row in published}, {tuple(row[2:]) for row in delivered})
                     self.assertEqual(dropped, {"publish-data", "deliver-data", "publish-ack", "deliver-ack"})
-                    # Retransmissions reuse exactly the same bytes and IDs on each hop.
+                    # As retransmissões reutilizam os mesmos bytes e IDs em cada salto.
                     transmissions = {}
                     for port, message, data, _ in trace:
                         if message.kind != EventKind.ACK:
@@ -98,7 +103,9 @@ class LossIntegrationTests(unittest.TestCase):
                         runtime.raise_failure()
 
 
+# Testa a expulsão de subscritores parados e o tratamento de subscritores inativos.
 class PauseTests(ProcessHarness):
+    # Verifica que uma pausa curta mantém a sessão e todas as entregas esperadas.
     def test_sigstop_shorter_than_evict_after_keeps_the_session_and_delivers_all(self):
         self.broker(duration=3.5, evict_after=1.2)
         subscriber = self.subscriber(duration=3)
@@ -114,6 +121,7 @@ class PauseTests(ProcessHarness):
         self.assertEqual({tuple(row[2:]) for row in self.rows("pub1")}, {tuple(row[2:]) for row in self.rows("sub1")})
         self.assertEqual(len(self.rows("pub1")), 40)
 
+    # Verifica que uma pausa longa fecha o TCP e interrompe as entregas.
     def test_sigstop_longer_than_evict_after_closes_tcp_and_stops_future_deliveries(self):
         evict_after = 0.6
         self.broker(duration=3.5, evict_after=evict_after)
@@ -127,7 +135,7 @@ class PauseTests(ProcessHarness):
         runtime = Runtime(threading.Event())
         replacement = None
         try:
-            # Reusing the same ID proves that the original TCP session was removed.
+            # Reutilizar o mesmo ID confirma que a sessão TCP original foi removida.
             while time.monotonic() - stopped_at < evict_after + 0.5:
                 try:
                     replacement = connect("sub1", Role.SUBSCRIBER, probe.port, ("127.0.0.1", self.control_port), runtime)
@@ -153,6 +161,7 @@ class PauseTests(ProcessHarness):
         self.assertTrue(after_close)
         self.assertTrue(after_close.isdisjoint({tuple(row[2:]) for row in self.rows("sub1")}))
 
+    # Verifica que a sessão sem trabalho pendente continua ligada.
     def test_idle_subscriber_is_not_evicted_without_pending_deliveries(self):
         self.broker(duration=1.2, evict_after=0.1)
         subscriber = self.subscriber(duration=0.9)

@@ -10,7 +10,9 @@ TEMPERATURE = "north/station7/temperature"
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# Verifica o tráfego e os interesses no cenário de exemplo da fase 3.
 class CoreSamplesTests(unittest.TestCase):
+    # Verifica que os fluxos cobrem G1, G2 e um destino sem interesse.
     def test_phase3_configurations_cover_mixed_qos_overlap_and_no_interest(self):
         directory = ROOT / "core/phase3"
         publishers = {f"pub{number}": read_config(directory / f"publisher{number}.conf", Role.PUBLISHER) for number in range(1, 4)}
@@ -28,7 +30,9 @@ class CoreSamplesTests(unittest.TestCase):
         self.assertTrue(all(not config.actions for config in subscribers.values()))
 
 
+# Verifica a conformidade da topologia CORE com o enunciado.
 class CoreTopologyTests(unittest.TestCase):
+    # Verifica os endereços e ligações definidos no XML da topologia.
     def test_topology_matches_the_assignment_addresses_and_links(self):
         path = ROOT / "core/topology.xml"
         root = ET.parse(path).getroot()

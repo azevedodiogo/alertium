@@ -6,7 +6,9 @@ import time
 from tests.support.processes import ProcessHarness
 
 
+# Testa o lançador e os primeiros cenários de entrega de ponta a ponta.
 class PhaseOneTests(ProcessHarness):
+    # Verifica o arranque, a primeira entrega e o fim antecipado do drain.
     def test_contract_first_delivery_and_early_drain(self):
         before = time.time_ns() // 1_000_000
         publisher = self.publisher()
@@ -22,6 +24,7 @@ class PhaseOneTests(ProcessHarness):
         self.assertGreaterEqual(int(publications[0][0]) - before, 330)
         self.assertTrue(all(before <= int(row[0]) <= time.time_ns() // 1_000_000 for row in deliveries))
 
+    # Verifica que o publicador espera pelo OPEN e usa a porta UDP anunciada.
     def test_publisher_waits_for_control_acceptance_and_uses_the_announced_udp_port(self):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener, socket.socket(
             socket.AF_INET, socket.SOCK_DGRAM,
@@ -39,6 +42,7 @@ class PhaseOneTests(ProcessHarness):
             with connection:
                 connection.settimeout(2)
 
+                # Lê um número exato de bytes da sessão TCP de teste.
                 def receive_exact(length):
                     received = bytearray()
                     while len(received) < length:
@@ -73,6 +77,7 @@ class PhaseOneTests(ProcessHarness):
             self.assertEqual(publisher.returncode, 0)
             self.assertEqual(len(self.rows("pub1")), 1)
 
+    # Verifica a distribuição seletiva com vários processos publicadores.
     def test_multiple_publishers_and_selective_fanout(self):
         self.subscriber("sub1", "subscribe=north/* qos=2\nsubscribe=north/station7/* qos=1\n")
         self.subscriber("sub2", "subscribe=north/station7/temperature qos=1\n")
@@ -92,6 +97,7 @@ class PhaseOneTests(ProcessHarness):
         self.assertEqual(len(self.rows("sub3")), 25)
         self.assertEqual({tuple(row[2:]) for row in self.rows("sub3")}, south)
 
+    # Verifica que os clientes aceitam listas vazias de fluxos ou filtros.
     def test_empty_flow_and_subscription_lists(self):
         publisher = self.publisher(flows="", start_after=10, drain=20)
         self.subscriber(filters="", duration=0.8)
@@ -101,6 +107,7 @@ class PhaseOneTests(ProcessHarness):
         self.assertEqual(self.rows("pub1"), [])
         self.assertEqual(self.rows("sub1"), [])
 
+    # Verifica quando os filtros temporizados começam e deixam de selecionar tráfego.
     def test_timed_subscription_and_cancellation(self):
         before = time.time_ns() // 1_000_000
         self.subscriber("sub1", (
@@ -121,6 +128,7 @@ class PhaseOneTests(ProcessHarness):
         self.assertTrue(all(int(row[0]) >= before + 1150 for row in south))
         self.assertTrue(all(row[2].startswith(("north/", "south/")) for row in self.rows("sub1")))
 
+    # Verifica que os três papéis tratam SIGTERM e terminam dentro do prazo.
     def test_sigterm_finishes_within_the_contract_grace_period(self):
         broker = self.broker(duration=30)
         subscriber = self.subscriber(duration=30)
@@ -136,6 +144,7 @@ class PhaseOneTests(ProcessHarness):
             process.send_signal(signal.SIGTERM)
         self.finish()
 
+    # Verifica que os registos do publicador sobrevivem a um fim abrupto.
     def test_publisher_log_is_flushed_before_sigkill(self):
         self.broker(duration=30)
         self.subscriber(duration=30)

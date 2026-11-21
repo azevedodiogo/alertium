@@ -29,7 +29,9 @@ HUMIDITY = "north/station7/humidity"
 TEMPERATURE = "north/station7/temperature"
 
 
+# Disponibiliza aplicações em threads e registos temporários para os testes.
 class ApplicationHarness(unittest.TestCase):
+    # Reserva portas isoladas e cria uma pasta para os registos.
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="tp2-phase3-")
         self.directory = Path(self.temporary.name)
@@ -39,6 +41,7 @@ class ApplicationHarness(unittest.TestCase):
         self.publisher_configs = {}
         self.subscriber_configs = {}
 
+    # Para as threads das aplicações e propaga as suas falhas.
     def tearDown(self):
         for _, runtime, _ in self.applications:
             runtime.stop.set()
@@ -49,6 +52,7 @@ class ApplicationHarness(unittest.TestCase):
             runtime.raise_failure()
         self.temporary.cleanup()
 
+    # Inicia a aplicação com as definições comuns do teste.
     def launch(self, application_class, identifier, config):
         runtime = Runtime(threading.Event())
         application = application_class(identifier, config, runtime)
@@ -56,25 +60,31 @@ class ApplicationHarness(unittest.TestCase):
         self.applications.append((application, runtime, thread))
         return application, runtime, thread
 
+    # Inicia um broker local com um prazo de expulsão configurável.
     def broker(self, evict_after=5):
         return self.launch(Broker, "broker1", BrokerConfig("127.0.0.1", self.control_port, self.data_port, 30, evict_after, ()))[0]
 
+    # Inicia um subscritor com os filtros iniciais e agendados pedidos.
     def subscriber(self, identifier, subscriptions):
         config = SubscriberConfig(("127.0.0.1", self.control_port), self.directory / f"{identifier}.log", 30, tuple(subscriptions), ())
         self.subscriber_configs[identifier] = config
         return self.launch(Subscriber, identifier, config)[0]
 
+    # Inicia um publicador com os fluxos e prazos pedidos.
     def publisher(self, identifier, flows):
         config = PublisherConfig(("127.0.0.1", self.control_port), self.directory / f"{identifier}.log", 0.1, 6, tuple(flows))
         self.publisher_configs[identifier] = config
         return self.launch(Publisher, identifier, config)
 
+    # Lê as linhas de registo de um participante.
     def rows(self, identifier):
         path = self.directory / f"{identifier}.log"
         return [line.split() for line in path.read_text().splitlines()] if path.exists() else []
 
 
+# Testa as alterações dos filtros locais e o QoS pedido.
 class SubscriptionRulesTests(ApplicationHarness):
+    # Verifica que repetir o filtro conserva o maior QoS até ao cancelamento.
     def test_repeated_initial_and_timed_filters_keep_maximum_until_cancelled(self):
         broker = self.broker()
         topic_filter = "north/*"
@@ -86,6 +96,7 @@ class SubscriptionRulesTests(ApplicationHarness):
         snapshots = []
         completed = threading.Event()
 
+        # Regista os filtros do subscritor e do broker após cada pedido.
         def request(control, operation, *args, **kwargs):
             response = original_request(control, operation, *args, **kwargs)
             if control.role == Role.SUBSCRIBER and operation in (Operation.SUBSCRIBE, Operation.UNSUBSCRIBE):
@@ -103,7 +114,9 @@ class SubscriptionRulesTests(ApplicationHarness):
         self.assertEqual(snapshots, [(2, 2), (2, 2), (None, None), (1, 1), (2, 2)])
 
 
+# Testa a distribuição seletiva e a garantia G2 sob perdas.
 class FanoutTests(ApplicationHarness):
+    # Verifica as entregas esperadas para três publicadores e seis subscritores.
     def test_three_publishers_and_six_subscribers_under_data_and_ack_losses(self):
         broker = self.broker()
         subscribers = {
@@ -115,6 +128,7 @@ class FanoutTests(ApplicationHarness):
             "sub6": self.subscriber("sub6", (Subscription("east/*", 2),)),
         }
 
+        # Verifica se todos os filtros previstos estão instalados antes da publicação.
         def all_subscribed():
             with broker._lock:
                 return len(broker.subscription_snapshot()) == 6 and all(broker.subscription_snapshot().values())
@@ -128,6 +142,7 @@ class FanoutTests(ApplicationHarness):
         original_acknowledge = EventCast.acknowledge
         accepted = Counter()
 
+        # Inspeciona o registo do recetor antes de enviar o ACK da entrega.
         def acknowledge_after_processing(events, message, address):
             if events.port == self.data_port:
                 accepted[message.topic, message.publication_id] += 1
@@ -138,6 +153,7 @@ class FanoutTests(ApplicationHarness):
                     self.assertIn((message.topic, str(message.publication_id)), {tuple(row[2:]) for row in self.rows(identifier)})
             original_acknowledge(events, message, address)
 
+        # Descarta os primeiros dados ou ACKs selecionados e guarda os envios.
         def send_with_losses(events, data, target):
             message = decode_event(data)
             key = None
@@ -168,6 +184,7 @@ class FanoutTests(ApplicationHarness):
                 self.assertFalse(thread.is_alive())
                 runtime.raise_failure()
 
+            # Verifica se todas as entregas do broker foram confirmadas.
             def deliveries_drained():
                 with broker._events._lock:
                     return broker._events.is_drained
@@ -194,18 +211,20 @@ class FanoutTests(ApplicationHarness):
             if message.kind != EventKind.ACK:
                 versions.setdefault((port, target, message.transmission_id), set()).add(data)
         self.assertTrue(all(len(data) == 1 for data in versions.values()))
-        # Repeated PUBLISH packets are accepted again in G1. Each acceptance still
-        # creates one delivery per matching subscriber, never one per filter.
+        # Um PUBLISH repetido é aceite de novo em G1. Cada aceitação gera uma
+        # entrega por subscritor interessado, mesmo com vários filtros correspondentes.
         counted_deliveries = Counter(unique_deliveries.values())
         for identifier, topics in expected_qos.items():
             for (topic, publication_id), count in accepted.items():
                 self.assertEqual(counted_deliveries[identifier, topic, publication_id], count if topic in topics else 0)
 
+    # Verifica que um destino bloqueado não trava a entrega G2 a outro.
     def test_stalled_subscriber_does_not_delay_healthy_g2_subscriber(self):
         broker = self.broker(evict_after=1.5)
         healthy = self.subscriber("healthy", (Subscription("north/*", 2),))
         stalled = self.subscriber("stalled", (Subscription("north/*", 2),))
 
+        # Verifica se os dois subscritores instalaram os filtros.
         def subscribed():
             with broker._lock:
                 return len(broker.subscription_snapshot()) == 2 and all(broker.subscription_snapshot().values())
@@ -214,6 +233,7 @@ class FanoutTests(ApplicationHarness):
         stalled_address = ("127.0.0.1", stalled._control.udp_port)
         original_send = EventCast._send_datagram
 
+        # Descarta os ACKs do subscritor bloqueado enquanto o outro progride.
         def drop_stalled_acks(events, data, target):
             if events.port == stalled_address[1] and decode_event(data).kind == EventKind.ACK:
                 return
@@ -232,6 +252,7 @@ class FanoutTests(ApplicationHarness):
             with broker._lock:
                 self.assertIn("stalled", broker._sessions_by_id)
 
+            # Verifica se a sessão do subscritor bloqueado foi removida.
             def expelled():
                 with broker._lock:
                     return "stalled" not in broker._sessions_by_id
@@ -248,11 +269,13 @@ class FanoutTests(ApplicationHarness):
         self.assertEqual(healthy._delivered_publications, {(row[2], int(row[3])) for row in self.rows("healthy")})
 
 
+# Testa o validador externo com registos de participantes reais.
 class TerminalTests(ProcessHarness):
+    # Corre o validador após um ensaio com vários processos de subscritores.
     def test_separate_validator_checks_real_fanout_logs_after_shutdown(self):
         config = self.directory / "broker1.conf"
         config.write_text(f"bind=127.0.0.1\ncontrol_port={self.control_port}\ndata_port={self.data_port}\nduration=2.8\nevict_after=5\n", encoding="utf-8")
-        # Start the clients first; the control connection retries while the broker starts.
+        # Inicia os clientes primeiro para testar as tentativas de ligação durante o arranque do broker.
         self.subscriber("sub1", "subscribe=north/* qos=2\nsubscribe=north/station7/* qos=1\n", duration=2)
         self.subscriber("sub2", f"subscribe={TEMPERATURE} qos=1\n", duration=2)
         self.subscriber("sub3", "subscribe=south/* qos=2\n", duration=2)
