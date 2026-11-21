@@ -11,7 +11,9 @@ from src.protocols.subcontrol.messages import ControlMessage, Function, Operatio
 from src.protocols.subcontrol.session import SessionState, SubControl, connect
 
 
+# Verifica o formato binário e as flags do SubControl.
 class SubControlTests(unittest.TestCase):
+    # Compara mensagens de controlo representativas com os bytes esperados.
     def test_control_bytes_follow_the_agreed_layout(self):
         subscribe = ControlMessage(Operation.SUBSCRIBE, Function.REQUEST, Role.SUBSCRIBER, "north/*", qos=2)
         expected = b"\x83\x00\x07north/*"
@@ -21,6 +23,7 @@ class SubControlTests(unittest.TestCase):
         self.assertEqual(encode_control(denial), b"\x34\x00")
         self.assertEqual(decode_control(b"\x34\x00"), (denial, 2))
 
+    # Verifica a leitura de mensagens TCP parciais ou concatenadas.
     def test_partial_and_coalesced_control_messages(self):
         opening = ControlMessage(Operation.OPEN, Function.SUCCESS, Role.BROKER, "broker1", 54321)
         encoded = encode_control(opening)
@@ -32,25 +35,31 @@ class SubControlTests(unittest.TestCase):
         self.assertEqual(first, opening)
         self.assertEqual(decode_control(combined[size:]), (closing, 1))
 
+    # Verifica a rejeição de bytes de controlo com códigos reservados.
     def test_reserved_control_fields_are_rejected(self):
         for header in (0x18, 0x06):
             with self.assertRaises(ProtocolError):
                 decode_control(bytes([header]))
 
+    # Verifica que o QoS é codificado no byte de controlo sem alterar o comprimento.
     def test_control_qos_flag_does_not_add_a_payload_byte(self):
         for operation in (Operation.REGISTER, Operation.SUBSCRIBE, Operation.ANNOUNCE):
             for qos in (1, 2):
                 with self.subTest(operation=operation, qos=qos):
-                    message = ControlMessage(operation, Function.REQUEST, Role.BROKER, "north/*", qos=qos)
+                    if operation == Operation.ANNOUNCE:
+                        message = ControlMessage(operation, Function.REQUEST, Role.BROKER, qos=qos, peer_data=b"\0north/*")
+                    else:
+                        message = ControlMessage(operation, Function.REQUEST, Role.SUBSCRIBER, "north/*", qos=qos)
                     data = encode_control(message)
                     self.assertEqual(data[0] & 1, qos - 1)
-                    self.assertEqual(len(data), 10)
+                    self.assertEqual(len(data), 11 if operation == Operation.ANNOUNCE else 10)
                     self.assertEqual(decode_control(data), (message, len(data)))
                     for length in range(len(data)):
                         self.assertIsNone(decode_control(data[:length]))
         with self.assertRaises(ProtocolError):
             encode_control(ControlMessage(Operation.SUBSCRIBE, Function.REQUEST, Role.SUBSCRIBER, "north/*", qos=3))
 
+    # Verifica que as operações sem QoS ignoram a flag.
     def test_control_messages_without_qos_ignore_the_flag(self):
         for operation in Operation:
             for function in Function:
@@ -59,11 +68,14 @@ class SubControlTests(unittest.TestCase):
                 ):
                     continue
                 with self.subTest(operation=operation, function=function):
-                    message = ControlMessage(operation, function, Role.BROKER, "north/*", 43210, qos=2)
+                    peer_data = b"\0north/*" if operation == Operation.WITHDRAW and function == Function.REQUEST else b""
+                    message = ControlMessage(operation, function, Role.BROKER, "north/*", 43210, qos=2,
+                                             listen_port=7310, peer_data=peer_data)
                     data = encode_control(message)
                     self.assertEqual(data[0] & 1, 0)
                     self.assertEqual(decode_control(bytes([data[0] | 1]) + data[1:]), decode_control(data))
 
+    # Verifica que os comprimentos UTF-8 separam pedidos consecutivos.
     def test_control_utf8_byte_lengths_and_back_to_back_requests(self):
         messages = [
             ControlMessage(operation, Function.REQUEST, Role.SUBSCRIBER, "região/*", qos=qos)
@@ -80,12 +92,15 @@ class SubControlTests(unittest.TestCase):
             decode_control(b"\x82\x00\x01\xff")
 
 
+# Testa prazos de ligação TCP e o fecho da sessão.
 class SessionTests(unittest.TestCase):
+    # Verifica que a ligação TCP pode demorar mais do que o intervalo de leitura.
     def test_connection_allows_a_handshake_longer_than_the_poll_interval(self):
         connection = Mock()
         timeout = [None]
         connection.settimeout.side_effect = lambda value: timeout.__setitem__(0, value)
 
+        # Simula uma ligação que só abre se tiver tempo suficiente.
         def delayed_handshake(address):
             if timeout[0] < 0.15:
                 time.sleep(timeout[0])
@@ -101,6 +116,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(connection.settimeout.call_args_list[-1].args[0], 0.1)
         control.abort()
 
+    # Verifica que pedidos CLOSE simultâneos terminam sem impasse.
     def test_simultaneous_close_does_not_deadlock(self):
         listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         listener.bind(("127.0.0.1", 0))
@@ -110,6 +126,7 @@ class SessionTests(unittest.TestCase):
         server_socket, _ = listener.accept()
         listener.close()
 
+        # Aceita a ligação de teste e responde ao OPEN.
         def accept(control, message):
             return control.response(message)
 
@@ -125,7 +142,9 @@ class SessionTests(unittest.TestCase):
             self.assertFalse(server._reader_thread.daemon)
             barrier = threading.Barrier(2)
 
+            # Coordena o envio de CLOSE dos dois lados antes de prosseguirem.
             def synchronize_close(original_send):
+                # Espera na barreira quando há um pedido CLOSE prestes a ser enviado.
                 def send(message):
                     if message.operation == Operation.CLOSE and message.function == Function.REQUEST:
                         barrier.wait(timeout=2)

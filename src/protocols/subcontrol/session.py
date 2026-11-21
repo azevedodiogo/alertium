@@ -1,4 +1,4 @@
-"""TCP session state, request/response coordination and bounded shutdown."""
+# Estado da sessão TCP, coordenação de pedidos e fecho com prazo.
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -21,6 +21,7 @@ CLOSE_TIMEOUT = 1.0
 SOCKET_POLL_INTERVAL = 0.1
 
 
+# Enumera os quatro estados da sessão de controlo.
 class SessionState(Enum):
     CLOSED = "closed"
     OPENING = "opening"
@@ -28,14 +29,15 @@ class SessionState(Enum):
     CLOSING = "closing"
 
 
+# Representa a rejeição de uma operação com o respetivo código.
 class RequestRejected(ProtocolError):
-    """A parsed operation was refused; reason is the one-byte protocol code."""
-
+    # Guarda o motivo remoto da rejeição para o chamador.
     def __init__(self, reason: int):
         super().__init__(f"SubControl request rejected: reason {reason}")
         self.reason = reason
 
 
+# Guarda a resposta ou falha do pedido pendente.
 @dataclass
 class PendingRequest:
     operation: Operation
@@ -44,13 +46,14 @@ class PendingRequest:
     failure: Exception | None = None
 
 
+# Gere uma sessão TCP com um pedido pendente por sentido.
 class SubControl:
-    """Keep one pending request per direction while the reader handles peer requests."""
-
+    # Configura o socket, os callbacks e o estado sincronizado da sessão.
     def __init__(self, connection: socket.socket, identifier: str, role: Role, udp_port: int,
                  on_request: Callable[["SubControl", ControlMessage], ControlMessage] | None = None,
                  on_closed: Callable[["SubControl"], None] | None = None,
-                 runtime: Runtime | None = None):
+                 runtime: Runtime | None = None, *,
+                 on_open: Callable[["SubControl"], None] | None = None):
         self._socket = connection
         self._socket.settimeout(SOCKET_POLL_INTERVAL)
         self.identifier = identifier
@@ -58,6 +61,7 @@ class SubControl:
         self.udp_port = udp_port
         self.on_request = on_request
         self.on_closed = on_closed
+        self.on_open = on_open
         self.runtime = runtime if runtime is not None else Runtime(threading.Event())
         self._remote_id = ""
         self._remote_role: Role | None = None
@@ -70,43 +74,55 @@ class SubControl:
         self._pending: PendingRequest | None = None
         self._reader_thread: threading.Thread | None = None
 
+    # Expõe o sinal de cancelamento usado pelas threads que aguardam a sessão.
     @property
     def closed(self) -> threading.Event:
-        """Cancellation signal for owners to observe while waiting on other work."""
         return self._closed
 
+    # Devolve o ID do participante negociado no OPEN.
     @property
     def remote_id(self) -> str:
         return self._remote_id
 
+    # Devolve o papel do participante remoto.
     @property
     def remote_role(self) -> Role | None:
         return self._remote_role
 
+    # Devolve o endereço UDP remoto negociado no OPEN.
     @property
     def remote_udp(self) -> Endpoint | None:
         return self._remote_udp
 
+    # Devolve o IP do extremo remoto da ligação TCP.
     @property
     def peer_ip(self) -> str:
         return self._socket.getpeername()[0]
 
+    # Devolve o IP local escolhido para a ligação TCP.
+    @property
+    def local_ip(self) -> str:
+        return self._socket.getsockname()[0]
+
+    # Lê o estado da sessão sob o respetivo bloqueio.
     @property
     def state(self) -> SessionState:
         with self._state_lock:
             return self._state
 
+    # Inicia a thread que lê e encaminha as mensagens de controlo recebidas.
     def start(self) -> None:
-        """Start the session reader; TCP delivery never substitutes operation acceptance."""
         self._reader_thread = self.runtime.start_thread(
             f"subcontrol-{self.identifier}-{self._socket.fileno()}", self._read_loop,
         )
 
+    # Codifica e escreve uma mensagem completa na ligação TCP.
     def send(self, message: ControlMessage) -> None:
         data = encode_control(message)
         with self._send_lock:
             self._socket.sendall(data)
 
+    # Constrói a resposta de sucesso ou negação para um pedido recebido.
     def response(self, request: ControlMessage, reason: Reason | None = None) -> ControlMessage:
         return ControlMessage(
             request.operation, Function.SUCCESS if reason is None else Function.NEGATION,
@@ -114,9 +130,10 @@ class SubControl:
             self.udp_port, reason=int(reason) if reason is not None else 0,
         )
 
+    # Envia uma operação e espera pela resposta até ao prazo do pedido.
     def request(self, operation: Operation, text: str = "", udp_port: int = 0,
-                qos: int = 1, timeout: float = RESPONSE_TIMEOUT) -> ControlMessage:
-        """Send an operation and wait for matching success or negation within timeout."""
+                qos: int = 1, timeout: float = RESPONSE_TIMEOUT, *,
+                listen_port: int = 0, peer_data: bytes = b"") -> ControlMessage:
         deadline = time.monotonic() + timeout
         if not self._request_lock.acquire(timeout=max(0.0, timeout)):
             raise TimeoutError("Another SubControl request is still pending")
@@ -133,7 +150,8 @@ class SubControl:
                 elif operation == Operation.CLOSE:
                     self._state = SessionState.CLOSING
                 self._pending = pending
-            self.send(ControlMessage(operation, Function.REQUEST, self.role, text, udp_port, qos))
+            self.send(ControlMessage(operation, Function.REQUEST, self.role, text, udp_port, qos,
+                                     listen_port=listen_port, peer_data=peer_data))
             while not pending.completed.is_set():
                 if self.runtime.stopping() and operation != Operation.CLOSE:
                     raise InterruptedError("Process is stopping")
@@ -159,6 +177,7 @@ class SubControl:
                     self._pending = None
             self._request_lock.release()
 
+    # Lê mensagens incrementais em TCP e encaminha-as de acordo com a função.
     def _read_loop(self) -> None:
         buffer = bytearray()
         try:
@@ -189,6 +208,7 @@ class SubControl:
         finally:
             self.abort()
 
+    # Verifica o estado e os campos e trata ou delega o pedido recebido.
     def _handle_request(self, message: ControlMessage) -> None:
         with self._state_lock:
             close_request = message.operation == Operation.CLOSE and self._state in (
@@ -221,7 +241,7 @@ class SubControl:
         if self.on_request is None:
             self.send(self.response(message, Reason.INVALID_ROLE))
             return
-        # Application callbacks may acquire broker locks; never hold the session lock here.
+        # Os callbacks da aplicação podem usar o bloqueio do broker, por isso a sessão liberta o seu.
         response = self.on_request(self, message)
         with self._state_lock:
             if self._closed.is_set():
@@ -229,8 +249,12 @@ class SubControl:
             if message.operation == Operation.OPEN and response.function == Function.SUCCESS:
                 self._state = SessionState.OPEN
         self.send(response)
+        if message.operation == Operation.OPEN and response.function == Function.SUCCESS and self.on_open is not None:
+            self.on_open(self)
 
+    # Associa a resposta ao pedido pendente e aplica a transição de estado.
     def _handle_response(self, message: ControlMessage) -> None:
+        opened = False
         with self._state_lock:
             pending = self._pending
             if pending is None or pending.operation != message.operation:
@@ -251,15 +275,21 @@ class SubControl:
                     self._remote_role = message.sender
                     self._remote_udp = self._socket.getpeername()[0], message.udp_port
                     self._state = SessionState.OPEN
+                    opened = True
                 elif message.operation == Operation.CLOSE:
                     self._state = SessionState.CLOSED
                 pending.response = message
+            if not opened or self.on_open is None:
+                pending.completed.set()
+        if opened and self.on_open is not None:
+            # Instala o vizinho antes de ler outro pedido da ligação.
+            self.on_open(self)
             pending.completed.set()
         if message.operation == Operation.CLOSE and message.function == Function.SUCCESS:
             self.abort()
 
+    # Fecha imediatamente, desbloqueia pedidos pendentes e avisa a aplicação.
     def abort(self) -> None:
-        """Close immediately and release waiting requests before notifying the owner."""
         with self._state_lock:
             if self._closed.is_set():
                 return
@@ -276,8 +306,8 @@ class SubControl:
         if self.on_closed is not None:
             self.on_closed(self)
 
+    # Tenta concluir o CLOSE e espera pela thread de leitura.
     def close(self) -> None:
-        """Attempt orderly CLOSE once, then release the socket and reader thread."""
         deadline = time.monotonic() + CLOSE_TIMEOUT
         try:
             if self.state == SessionState.OPEN:
@@ -292,9 +322,16 @@ class SubControl:
                 self._reader_thread.join()
 
 
+# Liga dentro do prazo TCP e completa a troca de OPEN.
 def connect(identifier: str, role: Role, udp_port: int, address: Endpoint,
-            runtime: Runtime) -> SubControl:
-    deadline = time.monotonic() + CONNECT_TIMEOUT
+            runtime: Runtime, *, source_ip: str | None = None, listen_port: int = 0,
+            connect_budget: float | None = None,
+            on_request: Callable[[SubControl, ControlMessage], ControlMessage] | None = None,
+            on_closed: Callable[[SubControl], None] | None = None,
+            on_open: Callable[[SubControl], None] | None = None) -> SubControl:
+    deadline = time.monotonic() + (CONNECT_TIMEOUT if connect_budget is None else connect_budget)
+    if runtime.deadline is not None:
+        deadline = min(deadline, runtime.deadline)
     while not runtime.stopping():
         connection = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         remaining = deadline - time.monotonic()
@@ -303,6 +340,8 @@ def connect(identifier: str, role: Role, udp_port: int, address: Endpoint,
             raise TimeoutError("Broker connection deadline expired")
         connection.settimeout(remaining)
         try:
+            if source_ip is not None:
+                connection.bind((source_ip, 0))
             connection.connect(address)
             break
         except OSError:
@@ -312,10 +351,10 @@ def connect(identifier: str, role: Role, udp_port: int, address: Endpoint,
             runtime.wait(CONNECT_RETRY_INTERVAL)
     else:
         raise InterruptedError("Stopped before connecting to the broker")
-    control = SubControl(connection, identifier, role, udp_port, runtime=runtime)
-    control.start()
+    control = SubControl(connection, identifier, role, udp_port, on_request, on_closed, runtime, on_open=on_open)
     try:
-        control.request(Operation.OPEN, identifier, udp_port)
+        control.start()
+        control.request(Operation.OPEN, identifier, udp_port, listen_port=listen_port)
     except BaseException:
         control.close()
         raise
