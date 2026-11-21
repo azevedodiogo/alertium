@@ -7,7 +7,9 @@ from src.common.topics import SubscriptionIndex, matches_filter, valid_filter, v
 TOPIC = "north/station7/temperature"
 
 
+# Verifica o resultado do índice de subscrições e as cópias para diagnóstico.
 class RoutingIndexTests(unittest.TestCase):
+    # Compara o encaminhamento indexado com uma pesquisa linear durante alterações.
     def test_index_matches_linear_reference_through_subscription_changes(self):
         generator = random.Random(2718)
         index = SubscriptionIndex()
@@ -37,6 +39,7 @@ class RoutingIndexTests(unittest.TestCase):
                         expected[owner] = qos
                 self.assertEqual(index.matching(topic), expected)
 
+    # Verifica que alterar uma cópia deixa o estado de encaminhamento intacto.
     def test_subscription_snapshot_cannot_mutate_live_routing(self):
         index = SubscriptionIndex()
         index.subscribe("sub1", "north/*", 2)
@@ -49,7 +52,9 @@ class RoutingIndexTests(unittest.TestCase):
         self.assertEqual(index.matching(TOPIC), {"sub1": 1})
 
 
+# Testa a correspondência de tópicos com filtros exatos e wildcards.
 class TopicMatchingTests(unittest.TestCase):
+    # Verifica que a correspondência por prefixo respeita segmentos inteiros.
     def test_topic_matching_uses_complete_prefix_levels(self):
         self.assertTrue(valid_topic("north/station7/temperature"))
         self.assertTrue(valid_filter("north/*"))
