@@ -8,7 +8,9 @@ from src.protocols.eventcast.messages import EventKind, EventMessage, decode_eve
 from src.protocols.eventcast.transport import EventCast
 
 
+# Verifica o formato EventCast e o ciclo de vida do transporte.
 class EventCastTests(unittest.TestCase):
+    # Verifica que os IDs de transmissão e publicação ocupam campos distintos.
     def test_eventcast_keeps_hop_and_publication_ids_separate(self):
         message = EventMessage(EventKind.DELIVER, 17, 9001, 2, "north/station7/temperature", b"value=42")
         data = encode_event(message)
@@ -21,6 +23,7 @@ class EventCastTests(unittest.TestCase):
             decode_event(data + b"extra")
         self.assertEqual(encode_event(EventMessage(EventKind.ACK, 17)), b"\x80\x00\x00\x00\x11" + bytes(4))
 
+    # Verifica o byte de controlo e comprimentos em bytes de tópicos UTF-8.
     def test_eventcast_control_byte_and_utf8_byte_lengths(self):
         for kind, qos, header in (
             (EventKind.PUBLISH, 1, 0x00), (EventKind.PUBLISH, 2, 0x20),
@@ -41,6 +44,7 @@ class EventCastTests(unittest.TestCase):
         self.assertEqual(decode_event(b"\xa0\x00\x00\x00\x11" + bytes(4)), ack)
         self.assertEqual(encode_event(EventMessage(EventKind.ACK, 17, qos=2))[0], 0x80)
 
+    # Verifica a rejeição de campos reservados e IDs inválidos.
     def test_eventcast_rejects_reserved_fields_and_invalid_identifiers(self):
         data = encode_event(EventMessage(EventKind.PUBLISH, 1, 2, 1, "north/station7/temperature", b"value=1"))
         for mask in (1, 2, 4, 8, 16):
@@ -57,6 +61,7 @@ class EventCastTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ProtocolError):
                 decode_event(invalid)
 
+    # Verifica os valores máximos dos IDs e o tamanho máximo do datagrama UDP.
     def test_eventcast_accepts_32_bit_limits_and_checks_udp_size(self):
         maximum = 2 ** 32 - 1
         topic = "north/station7/temperature"
@@ -66,6 +71,7 @@ class EventCastTests(unittest.TestCase):
         with self.assertRaises(ProtocolError):
             encode_event(EventMessage(EventKind.PUBLISH, 1, 1, 1, topic, payload + b"x"))
 
+    # Verifica que o drain termina no prazo quando não chegam ACKs.
     def test_drain_stops_at_its_deadline_without_an_ack(self):
         events = EventCast()
         try:
@@ -77,10 +83,12 @@ class EventCastTests(unittest.TestCase):
         finally:
             events.close()
 
+    # Verifica que produtores concorrentes obtêm sequências distintas.
     def test_concurrent_udp_senders_get_distinct_transmission_ids(self):
         sender, receiver = EventCast(), EventCast()
         received = []
 
+        # Lê e confirma os envios concorrentes a partir do socket recetor.
         def receive(message, address):
             received.append(message)
             receiver.acknowledge(message, address)
@@ -88,6 +96,7 @@ class EventCastTests(unittest.TestCase):
         sender.start()
         receiver.start(receive)
         try:
+            # Coloca publicações em fila a partir de uma thread produtora.
             def publish(worker):
                 for index in range(50):
                     sender.send(EventKind.PUBLISH, ("127.0.0.1", receiver.port), "north/station7/temperature", worker * 50 + index + 1, 1, b"value=1")
@@ -103,6 +112,7 @@ class EventCastTests(unittest.TestCase):
             sender.close()
             receiver.close()
 
+    # Verifica que os ACKs recebidos desbloqueiam o drain.
     def test_udp_receiver_thread_wakes_drain_after_acknowledgements(self):
         sender = EventCast()
         receiver = EventCast()
@@ -125,12 +135,14 @@ class EventCastTests(unittest.TestCase):
         self.assertFalse(sender._receiver_thread.is_alive())
         self.assertFalse(receiver._receiver_thread.is_alive())
 
+    # Verifica que o fecho espera pelo callback de receção que está em curso.
     def test_udp_shutdown_finishes_the_callback_before_closing_the_socket(self):
         sender = EventCast()
         receiver = EventCast()
         entered = threading.Event()
         release = threading.Event()
 
+        # Mantém o callback bloqueado até o teste permitir a sua conclusão.
         def receive(message, address):
             entered.set()
             if not release.wait(2):
