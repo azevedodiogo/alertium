@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from src.protocols.eventcast.messages import EventKind, EventMessage, decode_event, encode_event
-from src.protocols.eventcast.reliability import INITIAL_RTO, MAX_RTO, MIN_RTO, RtoEstimator, WINDOW_SIZE
+from src.protocols.eventcast.reliability import ACK_DELAY, CLOCK_GRANULARITY, INITIAL_RTO, MAX_RTO, MIN_RTO, RtoEstimator, WINDOW_SIZE
 from src.protocols.eventcast.transport import EventCast
 from tests.support.eventcast import pending_transmissions, warm_window
 from tests.support.waiting import wait_for
@@ -14,7 +14,16 @@ from tests.support.waiting import wait_for
 TOPIC = "north/station7/temperature"
 
 
+# Verifica diretamente o cálculo do timeout adaptativo.
 class RtoTests(unittest.TestCase):
+    # Verifica que um RTT estável deixa margem para ACKs agrupados.
+    def test_stable_rtt_keeps_margin_for_delayed_acks(self):
+        estimator = RtoEstimator()
+        for _ in range(40):
+            estimator.observe(0.2)
+        self.assertAlmostEqual(estimator.rto, 0.2 + ACK_DELAY + CLOCK_GRANULARITY)
+
+    # Verifica a resposta do estimador à variação e os seus limites.
     def test_estimator_tracks_latency_and_variation_with_bounds(self):
         estimator = RtoEstimator()
         self.assertEqual(estimator.rto, INITIAL_RTO)
@@ -33,11 +42,14 @@ class RtoTests(unittest.TestCase):
         self.assertEqual(estimator.rto, MAX_RTO)
 
 
+# Testa a fiabilidade e as filas por destino com sockets UDP.
 class TransportTests(unittest.TestCase):
+    # Inicializa as listas de transportes e recetores.
     def setUp(self):
         self.transports = []
         self.sinks = []
 
+    # Fecha os sockets de teste e propaga falhas das threads.
     def tearDown(self):
         for transport in self.transports:
             transport.close()
@@ -46,12 +58,14 @@ class TransportTests(unittest.TestCase):
         for transport in self.transports:
             transport._runtime.raise_failure()
 
+    # Cria um transporte de teste e regista-o para a limpeza.
     def transport(self, handler=None):
         transport = EventCast()
         self.transports.append(transport)
         transport.start(handler if handler is not None else lambda message, address: None)
         return transport
 
+    # Cria um recetor UDP com tempo de espera limitado.
     def sink(self):
         sink = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sink.bind(("127.0.0.1", 0))
@@ -59,6 +73,7 @@ class TransportTests(unittest.TestCase):
         self.sinks.append(sink)
         return sink
 
+    # Verifica que o excesso fica em fila e que ACKs válidos libertam posições.
     def test_window_queues_excess_and_only_valid_acks_release_slots(self):
         sender = self.transport()
         sink = self.sink()
@@ -69,7 +84,7 @@ class TransportTests(unittest.TestCase):
         received = [decode_event(sink.recvfrom(65535)[0]).transmission_id for _ in range(WINDOW_SIZE)]
         self.assertEqual(received, list(range(1, WINDOW_SIZE + 1)))
         sink.settimeout(0.05)
-        # An ACK for a queued, never-sent transmission must not advance the window.
+        # Um ACK para dados ainda em fila não pode avançar a janela.
         sink.sendto(encode_event(EventMessage(EventKind.ACK, WINDOW_SIZE + 1)), ("127.0.0.1", sender.port))
         with self.assertRaises(socket.timeout):
             sink.recvfrom(65535)
@@ -84,6 +99,7 @@ class TransportTests(unittest.TestCase):
             self.assertEqual(len(sender._send_windows[address].inflight), WINDOW_SIZE)
             self.assertEqual(len(sender._send_windows[address].queued), 2)
 
+    # Verifica que só se reenviam dados em falta e que os dois IDs se mantêm.
     def test_retransmission_is_selective_and_preserves_both_identifiers(self):
         sender = self.transport()
         received = []
@@ -93,6 +109,7 @@ class TransportTests(unittest.TestCase):
         original_send = sender._send_datagram
         dropped = False
 
+        # Descarta o primeiro envio selecionado para criar uma lacuna.
         def send_with_loss(data, address):
             nonlocal dropped
             message = decode_event(data)
@@ -102,6 +119,7 @@ class TransportTests(unittest.TestCase):
                 return
             original_send(data, address)
 
+        # Recolhe e confirma os datagramas recebidos.
         def receive(message, address):
             received.append(message)
             receiver.acknowledge(message, address)
@@ -117,6 +135,7 @@ class TransportTests(unittest.TestCase):
         duplicate = [message for message in transmitted if message.publication_id == 2]
         self.assertEqual(duplicate[0], duplicate[1])
 
+    # Verifica que dados retransmitidos não alimentam a estimativa do RTT.
     def test_retransmitted_packets_do_not_supply_rtt_samples(self):
         sender = self.transport()
         sink = self.sink()
@@ -140,6 +159,7 @@ class TransportTests(unittest.TestCase):
         with sender._lock:
             self.assertIsNotNone(sender._send_windows[address].estimator.srtt)
 
+    # Verifica que uma janela bloqueada deixa os outros destinos enviar.
     def test_a_full_window_does_not_block_another_destination(self):
         sender = self.transport()
         sink = self.sink()
@@ -152,6 +172,7 @@ class TransportTests(unittest.TestCase):
         for number in range(1, 6):
             sender.send(EventKind.DELIVER, ("127.0.0.1", receiver.port), TOPIC, number, 1, b"value=1")
 
+        # Verifica se terminou todo o trabalho do destino que continua a responder.
         def healthy_drained():
             with sender._lock:
                 return all(address == sink.getsockname() or not window.pending_count for address, window in sender._send_windows.items())
@@ -162,6 +183,7 @@ class TransportTests(unittest.TestCase):
         sender.discard(sink.getsockname())
         self.assertTrue(sender.is_drained)
 
+    # Verifica que o drain limita a espera e que o fecho limpa a fila restante.
     def test_drain_limits_live_retries_and_close_discards_the_queue(self):
         sender = self.transport()
         sink = self.sink()
@@ -182,6 +204,7 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(sender.pending_count, 0)
         self.assertTrue(sender.is_drained)
 
+    # Verifica que a expulsão depende de progresso real nos ACKs.
     def test_expiry_uses_ack_progress_and_ignores_duplicate_acks(self):
         sender = self.transport()
         sink = self.sink()
@@ -203,6 +226,7 @@ class TransportTests(unittest.TestCase):
         self.assertFalse(sender.expire(address, 0))
 
 
+    # Verifica que uma entrega após inatividade inicia um novo prazo de expulsão.
     def test_new_delivery_after_idle_starts_a_fresh_eviction_deadline(self):
         sender = self.transport()
         sink = self.sink()

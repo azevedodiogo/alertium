@@ -1,4 +1,4 @@
-"""Threaded UDP transport; per-peer state and wire encoding live in separate modules."""
+# Transporte UDP com threads e módulos próprios para estado e codificação.
 
 from collections.abc import Callable, Iterable
 import errno
@@ -18,9 +18,9 @@ EventHandler = Callable[[EventMessage, Endpoint], None]
 _TRANSIENT_SEND_ERRORS = frozenset((errno.ECONNREFUSED, errno.EHOSTUNREACH, errno.ENETUNREACH, errno.ENOBUFS))
 
 
+# Gere a comunicação UDP com filas por destino e threads guiadas por prazos.
 class EventCast:
-    """Serialize transport state under one lock and run callbacks outside that lock."""
-
+    # Associa o socket UDP ao endereço e inicializa o estado partilhado.
     def __init__(self, bind: Endpoint = ("0.0.0.0", 0), runtime: Runtime | None = None):
         self._runtime = runtime if runtime is not None else Runtime(threading.Event())
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -39,28 +39,31 @@ class EventCast:
         self._receiver_thread: threading.Thread | None = None
         self._sender_thread: threading.Thread | None = None
 
+    # Devolve a porta UDP associada ao transporte.
     @property
     def port(self) -> int:
         return self._port
 
+    # Conta as transmissões em fila ou por confirmar de todos os destinos.
     @property
     def pending_count(self) -> int:
-        """Return the number of queued or unconfirmed transmissions across all peers."""
         with self._lock:
             return self._pending_count
 
+    # Indica se todas as filas e transmissões em trânsito terminaram.
     @property
     def is_drained(self) -> bool:
         return self._drained.is_set()
 
+    # Inicia as threads de receção e de envio por prazos.
     def start(self, handler: EventHandler | None = None) -> None:
-        """Start reception and the deadline-driven sender once the owner is ready."""
         with self._lock:
             if self._closed.is_set() or self._receiver_thread is not None:
                 raise RuntimeError("EventCast cannot be started twice or after closing")
             self._receiver_thread = self._runtime.start_thread(f"eventcast-receive-{self.port}", lambda: self._receive_loop(handler))
             self._sender_thread = self._runtime.start_thread(f"eventcast-send-{self.port}", self._send_loop)
 
+    # Envia o datagrama e deixa os erros transitórios para o mecanismo de reenvio.
     def _send_datagram(self, data: bytes, address: Endpoint) -> None:
         try:
             self._socket.sendto(data, address)
@@ -68,6 +71,7 @@ class EventCast:
             if not isinstance(exc, socket.timeout) and exc.errno not in _TRANSIENT_SEND_ERRORS:
                 raise
 
+    # Descodifica datagramas e encaminha os ACKs e os dados para os seus tratamentos.
     def _receive_loop(self, handler: EventHandler | None) -> None:
         while not self._closed.is_set():
             try:
@@ -89,14 +93,16 @@ class EventCast:
                     inbox = self._receive_windows.get(address)
                     cumulative = inbox.cumulative if inbox is not None else 0
                 if message.transmission_id <= cumulative + WINDOW_SIZE:
-                    # Repeated G1 data still reaches the owner; it decides whether to log.
+                    # Os dados G1 repetidos chegam à aplicação, que decide se os regista.
                     handler(message, address)
 
+    # Acorda o emissor quando o destino ganha um prazo mais próximo.
     def _schedule(self, address: Endpoint, deadline: float) -> None:
-        # Called under _lock; multiple changes to one peer produce one live timer.
+        # O chamador mantém o bloqueio. Cada vizinho tem um só prazo ativo.
         if self._deadlines.schedule(address, deadline):
             self._changed.notify_all()
 
+    # Aplica o ACK à janela do destino e acorda o trabalho bloqueado.
     def _acknowledged(self, cumulative: int, address: Endpoint, mask: int = 0) -> None:
         with self._changed:
             window = self._send_windows.get(address)
@@ -111,8 +117,9 @@ class EventCast:
                 self._drained.set()
             self._schedule(address, now)
 
+    # Envia ou reenvia uma transmissão numerada e define o próximo prazo.
     def _transmit(self, pending: PendingTransmission, window: SendWindow, address: Endpoint, fast: bool = False) -> None:
-        # Keep the lock across sendto so cancellation cannot race a wire send.
+        # Mantém o bloqueio durante sendto para evitar corridas com o cancelamento.
         now = time.monotonic()
         if pending.attempts:
             window.congestion.lost(window.next_sequence - 1, timeout=not fast)
@@ -126,6 +133,7 @@ class EventCast:
         pending.retry_at = now + pending.retry_interval
         self._send_datagram(pending.data, address)
 
+    # Espera pelo próximo prazo e serve os destinos com trabalho pronto.
     def _send_loop(self) -> None:
         with self._changed:
             while not self._closed.is_set() and not self._runtime.stopping():
@@ -140,6 +148,7 @@ class EventCast:
                 timeout = None if deadline is None else max(0.0, deadline - now)
                 self._changed.wait(timeout)
 
+    # Trata o ACK e os dados a enviar para o destino e agenda o próximo prazo.
     def _service_peer(self, address: Endpoint, now: float) -> None:
         deadline = None
         inbox = self._receive_windows.get(address)
@@ -156,6 +165,7 @@ class EventCast:
         if deadline is not None:
             self._deadlines.schedule(address, deadline)
 
+    # Recupera perdas e envia dados novos dentro das janelas do destino.
     def _send_window(self, window: SendWindow, address: Endpoint, now: float) -> float | None:
         if window.timeout_pending is None:
             expired = [sequence for sequence, pending in window.inflight.items() if pending.retry_at <= now]
@@ -177,28 +187,42 @@ class EventCast:
             deadline = pending.retry_at if deadline is None else min(deadline, pending.retry_at)
         return deadline
 
+    # Coloca a mensagem preparada na fila e agenda o envio.
     def _enqueue(self, address: Endpoint, prepared: PreparedEvent, now: float) -> None:
         window = self._send_windows.get(address)
         if window is None:
             window = SendWindow()
             self._send_windows[address] = window
-        window.queued.append(PendingTransmission(prepared))
+        window.enqueue(prepared)
         if window.last_progress is None:
             window.last_progress = now
         self._pending_count += 1
         self._drained.clear()
         self._schedule(address, now)
 
+    # Prepara e enfileira os dados sem esperar por espaço na janela ou por ACK.
     def send(self, kind: EventKind, address: Endpoint, topic: str, publication_id: int, qos: int, payload: bytes) -> None:
-        """Queue data without waiting for an ACK or a congestion-window slot."""
         prepared = prepare_event(kind, topic, publication_id, qos, payload)
+        self.enqueue(address, prepared)
+
+    # Enfileira o datagrama preparado se couber nos limites do destino.
+    def enqueue(self, address: Endpoint, prepared: PreparedEvent, *,
+                max_pending: int | None = None, max_bytes: int | None = None) -> bool:
         with self._changed:
             if self._closed.is_set():
                 raise ConnectionError("EventCast socket is closed")
+            window = self._send_windows.get(address)
+            count = window.pending_count if window is not None else 0
+            size = window.pending_bytes if window is not None else 0
+            if max_pending is not None and count >= max_pending:
+                return False
+            if max_bytes is not None and size + len(prepared.data) > max_bytes:
+                return False
             self._enqueue(address, prepared, time.monotonic())
+        return True
 
+    # Enfileira a distribuição atomicamente e reutiliza o modelo por QoS.
     def send_many(self, kind: EventKind, recipients: Iterable[tuple[Endpoint, int]], topic: str, publication_id: int, payload: bytes) -> None:
-        """Queue fan-out atomically, sharing one validated template per effective QoS."""
         prepared_by_qos: dict[int, PreparedEvent] = {}
         deliveries = []
         for address, qos in recipients:
@@ -214,8 +238,8 @@ class EventCast:
             for address, prepared in deliveries:
                 self._enqueue(address, prepared, now)
 
+    # Marca a receção após tratar os dados e envia ou agenda o ACK.
     def acknowledge(self, message: EventMessage, address: Endpoint) -> None:
-        """Record treated data, preserving immediate ACKs for gaps and repetitions."""
         if message.kind == EventKind.ACK or message.transmission_id < 1:
             raise ProtocolError("Only data transmissions can be acknowledged")
         with self._changed:
@@ -225,7 +249,7 @@ class EventCast:
                 self._receive_windows[address] = inbox
             distance = message.transmission_id - inbox.cumulative - 1
             had_gap = bool(inbox.mask)
-            repeated = distance < 0 or 0 <= distance < WINDOW_SIZE and bool(inbox.mask & (1 << distance))
+            repeated = inbox.contains(message.transmission_id)
             if 0 <= distance < WINDOW_SIZE:
                 inbox.mask |= 1 << distance
                 while inbox.mask & 1:
@@ -241,14 +265,21 @@ class EventCast:
                 inbox.ack_due_at = time.monotonic() + ACK_DELAY
                 self._schedule(address, inbox.ack_due_at)
 
+    # Verifica uma aceitação anterior sem avançar a janela de receção.
+    def received(self, address: Endpoint, sequence: int) -> bool:
+        with self._lock:
+            inbox = self._receive_windows.get(address)
+            return inbox is not None and inbox.contains(sequence)
+
+    # Envia o ACK cumulativo e seletivo atual e cancela o respetivo prazo.
     def _send_ack(self, address: Endpoint, inbox: ReceiveWindow) -> None:
         ack = encode_event(EventMessage(EventKind.ACK, inbox.cumulative, ack_mask=inbox.mask))
         self._send_datagram(ack, address)
         inbox.unconfirmed_receipts = 0
         inbox.ack_due_at = None
 
+    # Descarta o estado da sessão ou filtra os dados ainda em fila após cancelamento.
     def discard(self, address: Endpoint, keep: Callable[[EventMessage], bool] | None = None) -> None:
-        """Drop a session, or only unnumbered queued deliveries after cancellation."""
         with self._changed:
             window = self._send_windows.get(address)
             if keep is None:
@@ -258,18 +289,14 @@ class EventCast:
                     self._pending_count -= window.pending_count
                     del self._send_windows[address]
             elif window is not None:
-                before = len(window.queued)
-                window.queued = type(window.queued)(pending for pending in window.queued if keep(pending.message))
-                self._pending_count -= before - len(window.queued)
-                if not window.pending_count:
-                    window.last_progress = None
+                self._pending_count -= window.discard_queued(keep)
                 self._schedule(address, time.monotonic())
             if not self._pending_count:
                 self._drained.set()
             self._changed.notify_all()
 
+    # Remove um destino com dados pendentes sem progresso recente de ACKs.
     def expire(self, address: Endpoint, seconds: float) -> bool:
-        """Atomically discard a peer only while pending deliveries lack ACK progress."""
         with self._changed:
             window = self._send_windows.get(address)
             if window is None or window.last_progress is None or time.monotonic() - window.last_progress < seconds:
@@ -277,8 +304,8 @@ class EventCast:
             self.discard(address)
             return True
 
+    # Espera pelo fim dos envios, pelo fecho da sessão ou pelo prazo de drain.
     def drain(self, seconds: float, closed: threading.Event | None = None) -> None:
-        """Wait at most seconds for all queues and numbered transmissions to empty."""
         deadline = time.monotonic() + seconds
         while not self._drained.is_set() and not self._runtime.stopping():
             if closed is not None and closed.is_set():
@@ -288,8 +315,8 @@ class EventCast:
                 return
             self._drained.wait(min(POLL_INTERVAL, remaining))
 
+    # Para as threads, envia os ACKs agendados e liberta o socket.
     def close(self) -> None:
-        """Wake the sender, finish callbacks and flush scheduled ACKs before closing."""
         with self._changed:
             self._closed.set()
             self._changed.notify_all()
