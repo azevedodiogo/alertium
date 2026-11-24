@@ -40,6 +40,34 @@ O lançador verifica acesso às configurações e conectividade, inicia as captu
 
 Repetir `--capture NÓ:INTERFACE` para recolher mais ligações, sobretudo na fase 4. A interface `r1:eth0` corresponde à ligação r1–r2 da topologia atual. Nos ensaios de pausas, usar os PIDs guardados para enviar `SIGSTOP`/`SIGCONT` no respetivo nó, ou os terminais CORE; interpretar as faltas com o instante de expulsão. O validador estático não transforma uma expulsão esperada num resultado positivo.
 
+## Gráficos Streamlit
+
+A partir da raiz do repositório, com um ambiente virtual ativo:
+
+```sh
+python3 -m pip install -r tools/dashboard/requirements.txt
+```
+
+### Logs de entregas
+
+```sh
+python3 -m streamlit run tools/dashboard/logs_app.py --server.address 127.0.0.1
+```
+
+Indicar a pasta de resultados de `tools/core.py run`. A vista usa os pares `pubN.conf`/`pubN.log` e `subN.conf`/`subN.log` dessa pasta. Mostra entregas esperadas e recebidas, faltas, entregas inesperadas e repetições G1/G2. Nos subscritores com ações `at`, apresenta as entregas distintas e as repetições observadas no log.
+
+### Capturas entre brokers
+
+```sh
+python3 -m streamlit run tools/dashboard/app.py --server.address 127.0.0.1
+```
+
+Indicar a pasta do ensaio da fase 4 com uma captura Ethernet IPv4 por broker, em `.pcap` ou `.pcapng`, com nomes como `broker1-eth0.pcap`. São usados os endereços e portas dos `brokerN.conf` do ensaio, ou os de `core/phase4/` quando esses ficheiros não estão presentes. Cada `FORWARD` é contado na captura do seu emissor e as sequências são comparadas no mesmo sentido da ligação.
+
+Para estimar o tamanho dos mesmos envios em texto, a captura deve incluir as declarações TCP de IDs de tópicos. O mínimo seletivo é calculado quando estão disponíveis as configurações dos clientes de um ensaio estático. As medições de tráfego são lidas das capturas em ambos os casos.
+
+As duas vistas preenchem a pasta `context/phase4-results/static` quando esta existe localmente. Os caminhos são locais à máquina que executa o Streamlit.
+
 ## Wireshark
 
 Carregar `tools/protocols.lua` na pasta de plugins pessoais do Wireshark, ou usar:
