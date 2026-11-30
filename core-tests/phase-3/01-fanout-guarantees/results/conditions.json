@@ -1,0 +1,47 @@
+{
+  "phase": 3,
+  "timed": false,
+  "started_unix_ms": 1795530602533,
+  "captures": [
+    "r1:eth0",
+    "broker1:eth0",
+    "sub1:eth0",
+    "sub2:eth0",
+    "sub3:eth0",
+    "sub6:eth0"
+  ],
+  "channels": {
+    "broker1": "/tmp/pycore.1/broker1",
+    "sub1": "/tmp/pycore.1/sub1",
+    "sub2": "/tmp/pycore.1/sub2",
+    "sub3": "/tmp/pycore.1/sub3",
+    "sub4": "/tmp/pycore.1/sub4",
+    "sub5": "/tmp/pycore.1/sub5",
+    "sub6": "/tmp/pycore.1/sub6",
+    "pub1": "/tmp/pycore.1/pub1",
+    "pub2": "/tmp/pycore.1/pub2",
+    "pub3": "/tmp/pycore.1/pub3"
+  },
+  "router_links": [
+    {
+      "delay": "50000",
+      "loss": "5.0",
+      "unidirectional": "0"
+    },
+    {
+      "delay": "50000",
+      "loss": "5.0",
+      "unidirectional": "0"
+    },
+    {
+      "delay": "50000",
+      "loss": "5.0",
+      "unidirectional": "0"
+    },
+    {
+      "delay": "50000",
+      "loss": "5.0",
+      "unidirectional": "0"
+    }
+  ]
+}
