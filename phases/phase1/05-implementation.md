@@ -105,9 +105,9 @@ Em 2026-11-03, os **28 testes passaram** em Linux com Python 3.12.3, incluindo o
 
 A arquitetura pedida para a fase 1 na secção 6 do enunciado está descrita em [01-architecture.md](01-architecture.md) e no estado dos processos acima.
 
-A topologia e as configurações estão em [core](../../core/README.md). O teste planeado usa o CORE em Docker. A validação real no CORE e a captura de rede permanecem pendentes: o CORE não está instalado neste ambiente.
+A topologia e as configurações estão em [core-tests](../../core-tests/README.md). O ensaio [sem perdas](../../core-tests/phase-1/01-no-loss/) foi realizado no CORE em Docker: 200 publicações geradas e 200 recebidas distintas, sem repetições. Os logs e as capturas estão em `results/` e `captures/` do ensaio.
 
-## Limites desta fase
+## Limites históricos desta fase (antes das fases seguintes)
 
 - Há ACKs UDP, mas ainda não há retransmissões sob perdas.
 - `evict_after` é lido e validado. A expulsão por ausência de ACKs será implementada na fase 2.
@@ -119,4 +119,4 @@ A topologia e as configurações estão em [core](../../core/README.md). O teste
 - Implementar persistência apenas depois de concluir e validar os requisitos obrigatórios das quatro fases, conforme a orientação do professor.
 - Usar Streamlit para apresentar gráficos de perdas e outros resultados dos testes, conforme a preferência do professor. A ferramenta de análise será separada do broker, publicador e subscritor, que continuam sem interface.
 
-A contagem de testes acima é histórica, relativa ao fecho desta fase. O resultado mais recente está na [validação da fase 3](../phase3/02-tests.md).
+A contagem de testes acima é histórica, relativa ao fecho desta fase. O resultado final (114 testes aprovados) está nos [resultados da fase 4](../phase4/03-results.md).

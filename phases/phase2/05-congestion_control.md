@@ -6,7 +6,7 @@ Decisões de 2026-11-20, inspiradas em Slow Start e AIMD dos slides de Transport
 
 Cada `SendWindow` tem um `CongestionControl`, com janela `cwnd`, limiar `ssthresh` e limite da recuperação em curso. Os valores iniciais são `INITIAL_CWND=1` e `INITIAL_SSTHRESH=16` em `src/protocols/eventcast/reliability.py`.
 
-A janela é medida em datagramas. Um datagrama inicial é uma escolha conservadora alinhada com o exemplo dos slides; o limiar inicial de 16 é metade da janela máxima de 32, permitindo crescimento rápido seguido de uma fase mais cautelosa. São valores internos a validar no CORE, não valores impostos pelo enunciado.
+A janela é medida em datagramas. Um datagrama inicial é uma escolha conservadora alinhada com o exemplo dos slides; o limiar inicial de 16 é metade da janela máxima de 32, permitindo crescimento rápido seguido de uma fase mais cautelosa. São valores internos definidos pela implementação, não valores impostos pelo enunciado.
 
 Uma nova transmissão só pode sair da fila se houver lugar em ambos os limites:
 
@@ -50,4 +50,4 @@ Uma perda aleatória também pode reduzir a janela, mesmo sem congestionamento r
 
 Os testes anteriores que precisam de uma janela cheia de 32 representam explicitamente uma conexão cuja janela já cresceu. Os ensaios das aplicações usam o arranque real em um: o subscritor que nunca confirma recebe uma transmissão inicial, mantém as restantes em fila e não impede o saudável de receber tudo.
 
-A validação real no CORE, incluindo variação da capacidade das ligações e comparação de janelas, continua pendente.
+Os ensaios de entrega sob atraso e perdas no CORE estão disponíveis na pasta [phase-2](../../core-tests/phase-2/).

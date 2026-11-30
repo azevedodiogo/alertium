@@ -41,4 +41,4 @@ O atraso de confirmação faz parte do RTT observado; não há um campo adiciona
 
 Os testes cobrem codificação de 9 bytes, base zero, máscara, receções fora de ordem, lacunas, numeração por destino, cancelamentos, ACKs inválidos e repetidos, recuperação de ACK perdido e retransmissão quando se perde a última confirmação. Sete testes adicionais verificam agrupamento por quantidade, prazo de mensagens isoladas, prazo não adiado, exceções imediatas, independência por origem, fecho/descarte e redução de quatro receções para dois ACKs sem retransmissões. A suite mantém os ensaios de G1/G2, pausas, expulsão e vários subscritores.
 
-O dissector Wireshark foi atualizado. A execução e as capturas no CORE continuam pendentes.
+O dissector Wireshark foi atualizado. Os ensaios e as capturas no CORE estão disponíveis na [validação da fase 2](02-tests.md).

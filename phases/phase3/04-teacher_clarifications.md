@@ -14,4 +14,4 @@ Nos testes do professor, os QoS dos fluxos e dos filtros correspondentes são ig
 - **Comprimento total no SubControl:** o professor aceita acrescentar o campo de dois bytes proposto. Esta aprovação fica registada; o formato implementado continua sem comprimento total, até se decidir aplicar a alteração.
 - **Python:** a versão mínima de Python 3.10 usada pelo projeto é aceite para a avaliação.
 
-Não restam dúvidas pendentes em `context/doubts.md`.
+À data destes esclarecimentos, não restavam dúvidas pendentes.

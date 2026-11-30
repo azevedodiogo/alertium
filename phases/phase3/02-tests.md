@@ -36,4 +36,17 @@ O ensaio de independência publica 96 mensagens G2: o destino sem ACKs mantém u
 
 ## CORE em Docker
 
-As configurações e o procedimento estão em [core/phase3](../../core/phase3/README.md), usando a topologia existente. A validação real no CORE e as capturas permanecem pendentes; os testes locais não substituem essa evidência.
+As configurações e o procedimento estão em [core-tests/phase-3](../../core-tests/phase-3/README.md), usando a topologia existente. Os dois ensaios foram realizados e estão arquivados nessa pasta. Foram geradas 520 publicações em cada ensaio.
+
+| Subscritor | Esperadas | Fan-out: distintas / repetições | Independência: distintas / repetições |
+|---|---:|---:|---:|
+| sub1 | 400 | 400 / 1 | 400 / 3 |
+| sub2 | 200 | 200 / 5 | 200 / 13 |
+| sub3 | 200 | 200 / 0 | 76 / 0 |
+| sub4 | 120 | 120 / 0 | 120 / 0 |
+| sub5 | 100 | 100 / 11 | 100 / 11 |
+| sub6 | 0 | 0 / 0 | 0 / 0 |
+
+No fan-out chegaram as 1020 entregas distintas esperadas. Na independência, os destinos saudáveis receberam 820/820; o sub3 interrompido recebeu 76/200. Na captura do broker do fan-out, a publicação 49 de `north/station7/temperature` (frame 660) origina um único DELIVER para sub1 (frame 674, transmissão 79, G2), apesar dos filtros sobrepostos. Os frames 664 e 724 para sub3 têm a mesma transmissão 33, demonstrando uma retransmissão. A captura do emissor não prova, por si só, a chegada dos dois datagramas.
+
+O resultado final dos testes automáticos está nos [resultados da fase 4](../phase4/03-results.md).

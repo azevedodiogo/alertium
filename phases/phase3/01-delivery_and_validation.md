@@ -17,7 +17,7 @@ O broker mantém um índice de subscritores por filtro e o registo inverso por s
 A validação corre depois de todos os participantes terminarem, através de `tools/validate.py`. Compara os registos com as configurações e imprime mensagens em falta, entregas inesperadas, repetições permitidas em G1 e repetições proibidas em G2. Usa o QoS efetivo, incluindo filtros sobrepostos e o limite do fluxo.
 
 ```sh
-python3 /caminho/TP2/tools/validate.py --validate-publisher pub1 /caminho/TP2/core/publisher.conf /caminho/pub1.log --validate-subscriber sub1 /caminho/TP2/core/subscriber.conf /caminho/sub1.log
+python3 /caminho/TP2/tools/validate.py --validate-publisher pub1 /caminho/TP2/core-tests/phase-1/config/publisher.conf /caminho/pub1.log --validate-subscriber sub1 /caminho/TP2/core-tests/phase-1/config/subscriber.conf /caminho/sub1.log
 ```
 
 Cada opção recebe `ID CONFIG LOG` e pode repetir-se. Os registos recolhidos têm de estar acessíveis à ferramenta; o broker não precisa de os ler nem de terminar depois dos clientes. A lógica está em `tools/validation.py`, para futura reutilização na visualização.

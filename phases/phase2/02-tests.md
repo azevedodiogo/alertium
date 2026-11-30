@@ -26,12 +26,21 @@ Os testes de perdas usam sockets reais em loopback e descartam datagramas na sa�
 
 ## Teste no CORE em Docker
 
-Usar a [topologia e instruções](../../core/README.md) existentes, com 5% de perdas e 50 ms de atraso nas quatro ligações entre routers, nos dois sentidos. As configurações publicam 200 mensagens G1 a 20/s.
+Usar a [topologia e instruções](../../core-tests/README.md) existentes, com 5% de perdas e 50 ms de atraso nas quatro ligações entre routers, nos dois sentidos. As configurações publicam 200 mensagens G1 a 20/s.
 
 Confirmar nos registos os pares tópico/identificador: todas as publicações devem aparecer no subscritor que permaneça ativo durante o teste; em G1 podem aparecer mais de uma vez. Na captura, confirmar a sessão antes dos dados, os ACKs por salto, várias mensagens em trânsito e a retransmissão seletiva dos pendentes por timeout ou Fast Retransmit.
 
 Repetir com o subscritor parado por menos e por mais de `evict_after=5`. No primeiro caso, deve recuperar; no segundo, o broker deve fechar o TCP e deixar de lhe enviar novas publicações. Comparar também uma execução sem perdas.
 
-**Pendente:** a execução real no CORE em Docker e as capturas de rede. Os testes locais não substituem essa evidência. Os valores do RTO e da janela são iniciais e devem ser avaliados nesse ambiente.
+Os quatro ensaios foram realizados no CORE em Docker e estão arquivados em [core-tests/phase-2](../../core-tests/phase-2/).
 
-A contagem de testes acima é histórica, relativa ao fecho desta fase. O resultado mais recente está na [validação da fase 3](../phase3/02-tests.md).
+| Ensaio | Geradas | Recebidas distintas | Repetições G1 |
+|---|---:|---:|---:|
+| `01-delay-no-loss` | 200 | 200 | 0 |
+| `02-delay-with-loss` | 200 | 200 | 5 |
+| `03-short-pause` | 200 | 200 | 4 |
+| `04-long-pause` | 200 | 17 | 2 |
+
+A pausa curta permite recuperar todas as publicações; na pausa longa, o subscritor é expulso. Os registos, condições e capturas estão nas pastas `results/` e `captures/` de cada ensaio.
+
+A contagem de testes acima é histórica, relativa ao fecho desta fase. O resultado final (114 testes aprovados) está nos [resultados da fase 4](../phase4/03-results.md).
