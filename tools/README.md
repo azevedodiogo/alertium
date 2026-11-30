@@ -85,4 +85,4 @@ python3 tools/package.py --turn 1 --group 1
 python3 tools/package.py --turn 1 --group 1 --final
 ```
 
-Substituir turno e grupo. O segundo comando exige `relatorio.pdf`. O ZIP contém `run.sh` e `src/` na raiz, além de `core-tests/` (topologia, configurações e evidências dos ensaios), documentação, ferramentas e testes automáticos, sem `context/`, Git ou caches. Não substitui um arquivo existente. Os diagramas do dry run e os exemplos hexadecimais ficam para a preparação do relatório.
+Substituir turno e grupo. O segundo comando exige `relatorio.pdf`. O ZIP contém `run.sh` e `src/` na raiz, além de `core-tests/` (topologia, configurações e evidências dos ensaios), documentação, ferramentas e testes automáticos, sem `context/`, Git ou caches. Não substitui um arquivo existente. Os diagramas de sequência e os exemplos de funcionamento dos protocolos encontram-se no relatório final.
