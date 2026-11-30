@@ -18,7 +18,7 @@ def main() -> None:
     path = st.text_input(
         "Pasta de resultados do ensaio",
         value=str(DEFAULT_RUN) if DEFAULT_RUN.is_dir() else "",
-        help="Uma captura .pcap ou .pcapng por broker, com nomes como broker1-eth0.pcap.",
+        help="Pasta bruta ou ensaio arquivado da fase 4, com uma captura por broker.",
     )
     if not path.strip():
         return

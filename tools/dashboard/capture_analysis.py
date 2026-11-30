@@ -15,7 +15,7 @@ from src.protocols.errors import ProtocolError
 from src.protocols.eventcast.messages import DATA_HEADER_SIZE, FORWARD_IDS_HEADER_SIZE, EventKind, decode_event
 from src.protocols.subcontrol.messages import Function, Operation, Role, decode_control
 from src.protocols.subcontrol.peer_messages import PeerPayload, apply_update
-from tools.dashboard.experiment import ROOT, load_clients
+from tools.dashboard.experiment import ROOT, archived_phase, load_clients
 
 
 BROKERS = ("broker1", "broker2", "broker3")
@@ -43,9 +43,11 @@ class LinkTraffic:
 
 # Lê os endereços da fase 4, usando as configurações do ensaio quando existem.
 def load_brokers(directory: Path) -> dict[str, BrokerConfig]:
-    paths = [directory / f"{name}.conf" for name in BROKERS]
+    phase = archived_phase(directory)
+    source = phase / "config" if phase is not None else (directory / "conf" if (directory / "conf").is_dir() else directory)
+    paths = [source / f"{name}.conf" for name in BROKERS]
     if not any(path.exists() for path in paths):
-        paths = [ROOT / "core/phase4" / path.name for path in paths]
+        paths = [ROOT / "core-tests/phase-4/config" / path.name for path in paths]
     brokers = {name: read_config(path, Role.BROKER) for name, path in zip(BROKERS, paths)}
     addresses = {broker.bind for broker in brokers.values()}
     if len(addresses) != len(BROKERS) or "0.0.0.0" in addresses:
@@ -104,7 +106,8 @@ def measure_captures(directory: Path, brokers: dict[str, BrokerConfig]) -> list[
     neighbors = set(LINKS) | {(right, left) for left, right in LINKS}
     directions = defaultdict(DirectionTraffic)
     streams = defaultdict(list)
-    capture_files = [path for path in directory.iterdir() if path.suffix.lower() in (".pcap", ".pcapng")]
+    capture_directory = directory / "captures" if (directory / "captures").is_dir() else directory
+    capture_files = [path for path in capture_directory.iterdir() if path.suffix.lower() in (".pcap", ".pcapng")]
     for local, broker in brokers.items():
         captures = [path for path in capture_files if path.stem == local or path.stem.startswith(f"{local}-")]
         if len(captures) != 1:

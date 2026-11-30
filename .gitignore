@@ -155,6 +155,7 @@ activemq-data/
 .env
 .envrc
 .venv
+.venv-dashboard/
 env/
 venv/
 ENV/

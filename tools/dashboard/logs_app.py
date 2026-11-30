@@ -19,7 +19,7 @@ def main() -> None:
     path = st.text_input(
         "Pasta de resultados do ensaio",
         value=str(DEFAULT_RUN) if DEFAULT_RUN.is_dir() else "",
-        help="Pasta criada por tools/core.py run, com pub*.conf, sub*.conf e os respetivos ficheiros .log.",
+        help="Pasta bruta de tools/core.py run ou pasta de ensaio arquivado em core-tests/phase-N/.",
     )
     if not path.strip():
         return
