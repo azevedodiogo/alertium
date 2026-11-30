@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Preserve archived CORE experiment logs (including diagnostics)
+!/core-tests/**/results/**/*.log
