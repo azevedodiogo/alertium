@@ -27,3 +27,5 @@ São geradas 600 publicações. As 80 de `east/station1/temperature` ficam no br
 Com `--timed`, `sub6` liga ao `broker1`, pede `east/*` aos 12 s e cancela aos 17 s. As publicações correspondentes vêm de `pub3` e atravessam os dois saltos. A confirmação local antecede a instalação do interesse no broker de origem. Comparar o registo de `sub6` com a janela efetiva de `ANNOUNCE`/`WITHDRAW` e com as publicações em trânsito no momento do cancelamento.
 
 Para analisar encaminhamento, filtrar por pares de IPs dos brokers e contar sequências distintas e retransmissões em cada direção. As capturas de ambos os extremos mostram cópias do mesmo envio. Contar cada envio na captura do broker emissor.
+
+As configurações de referência estão em `config/`. Os registos e condições de cada ensaio arquivado estão em `<nome-do-ensaio>/results/`.

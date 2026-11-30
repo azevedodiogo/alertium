@@ -22,7 +22,7 @@ python3 tools/core.py network --delay-ms 50 --loss 0
 python3 tools/core.py network --delay-ms 50 --loss 5
 ```
 
-Cada comando substitui as condições do anterior em `core/topology.xml`; não cria outra topologia e não altera uma sessão já em execução. Atraso por sentido, em milissegundos; perdas em percentagem. Repetir o mesmo cenário nas três condições permite comparar ausência de perturbações, atraso e atraso com perdas. No fim, repor `50` e `5` se forem essas as condições pretendidas.
+Cada comando substitui as condições do anterior em `core-tests/topology.xml`; não cria outra topologia e não altera uma sessão já em execução. Atraso por sentido, em milissegundos; perdas em percentagem. Repetir o mesmo cenário nas três condições permite comparar ausência de perturbações, atraso e atraso com perdas. No fim, repor `50` e `5` se forem essas as condições pretendidas.
 
 ## Lançamento e capturas
 
@@ -34,7 +34,7 @@ Confirmar os canais da sessão no contentor. O programa usa `<session-dir>/<nome
 python3 /caminho/TP2/tools/core.py run --phase 3 --session-dir /tmp/pycore.SESSAO --output /resultados/fase3-perdas --capture r1:eth0
 ```
 
-As fases 1 e 2 usam as configurações de `core/`. A fase 3 usa `core/phase3/`. A [fase 4](../core/phase4/README.md) usa os três brokers e captura por omissão nas suas interfaces. Com `--phase 4 --timed`, o lançador valida os registos estáticos e deixa o registo de `sub6` para comparação com a captura. As condições da rede são escolhidas antes, pelo comando `network`.
+As fases 1 e 2 usam configurações próprias em `core-tests/phase-1/config/` e `core-tests/phase-2/config/`. A fase 3 usa `core-tests/phase-3/config/`. A [fase 4](../core-tests/phase-4/README.md) usa os três brokers e captura por omissão nas suas interfaces. Com `--phase 4 --timed`, o lançador valida os registos estáticos e deixa o registo de `sub6` para comparação com a captura. As condições da rede são escolhidas antes, pelo comando `network`.
 
 O lançador verifica acesso às configurações e conectividade, inicia as capturas antes das aplicações, lança broker/subscritores/publicadores sem intervenção manual e espera pelo término. Gera cópias das configurações com logs na pasta de resultados, valida-os no fim e guarda condições, PIDs e saídas de terminal. A pasta de resultados tem de ser nova para não misturar ensaios. As durações e `start_after` continuam a vir das configurações; os 5 s da fase 3 dão margem para estabelecer as subscrições, a confirmar na captura.
 
@@ -54,7 +54,7 @@ python3 -m pip install -r tools/dashboard/requirements.txt
 python3 -m streamlit run tools/dashboard/logs_app.py --server.address 127.0.0.1
 ```
 
-Indicar a pasta de resultados de `tools/core.py run`. A vista usa os pares `pubN.conf`/`pubN.log` e `subN.conf`/`subN.log` dessa pasta. Mostra entregas esperadas e recebidas, faltas, entregas inesperadas e repetições G1/G2. Nos subscritores com ações `at`, apresenta as entregas distintas e as repetições observadas no log.
+Indicar a pasta bruta de `tools/core.py run` ou a pasta `core-tests/phase-N/<ensaio>`. Neste último caso, as configurações vêm de `config/` na pasta da fase e os logs de `results/` dentro da pasta do ensaio. Mostra entregas esperadas e recebidas, faltas, entregas inesperadas e repetições G1/G2. Nos subscritores com ações `at`, apresenta as entregas distintas e as repetições observadas no log.
 
 ### Capturas entre brokers
 
@@ -62,11 +62,11 @@ Indicar a pasta de resultados de `tools/core.py run`. A vista usa os pares `pubN
 python3 -m streamlit run tools/dashboard/app.py --server.address 127.0.0.1
 ```
 
-Indicar a pasta do ensaio da fase 4 com uma captura Ethernet IPv4 por broker, em `.pcap` ou `.pcapng`, com nomes como `broker1-eth0.pcap`. São usados os endereços e portas dos `brokerN.conf` do ensaio, ou os de `core/phase4/` quando esses ficheiros não estão presentes. Cada `FORWARD` é contado na captura do seu emissor e as sequências são comparadas no mesmo sentido da ligação.
+Indicar a pasta do ensaio da fase 4 (capturas na raiz ou em `captures/`) com uma captura Ethernet IPv4 por broker, em `.pcap` ou `.pcapng`, com nomes como `broker1-eth0.pcap`. São usados os endereços e portas dos `brokerN.conf` do ensaio, ou os de `core-tests/phase-4/config/` quando esses ficheiros não estão presentes. Cada `FORWARD` é contado na captura do seu emissor e as sequências são comparadas no mesmo sentido da ligação.
 
 Para estimar o tamanho dos mesmos envios em texto, a captura deve incluir as declarações TCP de IDs de tópicos. O mínimo seletivo é calculado quando estão disponíveis as configurações dos clientes de um ensaio estático. As medições de tráfego são lidas das capturas em ambos os casos.
 
-As duas vistas preenchem a pasta `context/phase4-results/static` quando esta existe localmente. Os caminhos são locais à máquina que executa o Streamlit.
+As duas vistas preenchem a pasta `core-tests/phase-4/01-three-brokers` quando esta existe localmente. Os caminhos são locais à máquina que executa o Streamlit.
 
 ## Wireshark
 
@@ -85,4 +85,4 @@ python3 tools/package.py --turn 1 --group 1
 python3 tools/package.py --turn 1 --group 1 --final
 ```
 
-Substituir turno e grupo. O segundo comando exige `relatorio.pdf`. O ZIP contém `run.sh` e `src/` na raiz, além da documentação e ferramentas, sem `context/`, Git ou caches. Não substitui um arquivo existente. Os diagramas do dry run e os exemplos hexadecimais ficam para a preparação do relatório.
+Substituir turno e grupo. O segundo comando exige `relatorio.pdf`. O ZIP contém `run.sh` e `src/` na raiz, além de `core-tests/` (topologia, configurações e evidências dos ensaios), documentação, ferramentas e testes automáticos, sem `context/`, Git ou caches. Não substitui um arquivo existente. Os diagramas do dry run e os exemplos hexadecimais ficam para a preparação do relatório.

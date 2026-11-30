@@ -4,11 +4,11 @@ Sistema de publicação e subscrição com SubControl/TCP e EventCast/UDP. Supor
 
 ## Executar
 
-Executar os três papéis nos respetivos nós da topologia CORE, seguindo as [instruções e configurações](core/README.md). O exemplo publica 200 leituras G1 numa rede com perdas e atraso.
+Executar os três papéis nos respetivos nós da topologia CORE, seguindo as [instruções e configurações](core-tests/README.md). O exemplo publica 200 leituras G1 numa rede com perdas e atraso.
 
-O cenário da [fase 3](core/phase3/README.md) usa os três publicadores e seis subscritores da mesma topologia, com filtros e garantias diferentes. A validação dos registos corre depois do ensaio, através de `tools/validate.py`.
+O cenário da [fase 3](core-tests/phase-3/README.md) usa os três publicadores e seis subscritores da mesma topologia, com filtros e garantias diferentes. A validação dos registos corre depois do ensaio, através de `tools/validate.py`.
 
-O cenário da [fase 4](core/phase4/README.md) liga os três brokers que já existem na topologia e distribui os clientes pelos três.
+O cenário da [fase 4](core-tests/phase-4/README.md) liga os três brokers que já existem na topologia e distribui os clientes pelos três.
 
 O `run.sh` pode ser invocado por caminho absoluto a partir de outra diretoria. O caminho passado a `--config` e o caminho `log` devem ser absolutos.
 
@@ -30,6 +30,6 @@ As regras de fiabilidade estão na [fase 2](phases/phase2/01-reliability.md) e o
 
 ## Entrega
 
-Gerar o arquivo com `python3 tools/package.py --turn TURNO --group GRUPO`. Fica em `dist/CC-TP2-PL<TURNO>-G<GRUPO>.zip`, com `run.sh` e `src/` diretamente na raiz. Na entrega final, acrescentar `--final`: exige e inclui `relatorio.pdf`. A pasta `context/` não entra no arquivo.
+Gerar o arquivo com `python3 tools/package.py --turn TURNO --group GRUPO`. Fica em `dist/CC-TP2-PL<TURNO>-G<GRUPO>.zip`, com `run.sh` e `src/` diretamente na raiz. Na entrega final, acrescentar `--final`: exige e inclui `relatorio.pdf`. A pasta `context/` não entra no arquivo. Os ensaios arquivados em `core-tests/` são incluídos, com configurações por fase e resultados por execução.
 
 As [ferramentas de ensaio](tools/README.md) permitem configurar as ligações da topologia existente, lançar os processos no CORE, recolher capturas e validar os registos.

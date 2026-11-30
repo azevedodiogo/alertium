@@ -14,8 +14,8 @@ def build_archive(output: Path, final: bool = False) -> None:
     if final and not report.is_file():
         raise ValueError("Final submission requires relatorio.pdf")
     files = [ROOT / "run.sh", ROOT / "README.md"]
-    for folder in ("src", "core", "phases", "tools", "tests"):
-        files.extend(path for path in (ROOT / folder).rglob("*") if path.is_file() and not path.is_symlink() and "__pycache__" not in path.parts and path.suffix not in (".pyc", ".log", ".pcap", ".pcapng"))
+    for folder in ("src", "core-tests", "phases", "tools", "tests"):
+        files.extend(path for path in (ROOT / folder).rglob("*") if path.is_file() and not path.is_symlink() and "__pycache__" not in path.parts and path.suffix not in (".pyc", ".pid"))
     if final:
         files.append(report)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -2,7 +2,7 @@
 
 O ficheiro `topology.xml` representa a topologia da secção 5.1: quatro routers em anel, cinco switches e os endereços fixados no enunciado. Os routers usam o modelo `router` e os restantes hosts o modelo `PC`, com os serviços por omissão do CORE.
 
-Esta página descreve o cenário com um publicador e um subscritor. A mesma topologia serve os cenários [com vários clientes](phase3/README.md) e [com três brokers](phase4/README.md).
+Esta página descreve o cenário com um publicador e um subscritor. A mesma topologia serve os cenários [com vários clientes](phase-3/README.md) e [com três brokers](phase-4/README.md).
 
 O formato segue o [leitor XML do CORE 7.5.2](https://github.com/coreemu/core/blob/release-7.5.2/daemon/core/xml/corexml.py). A topologia foi usada no ensaio da fase 4 em Docker.
 
@@ -16,13 +16,13 @@ O CORE será executado em Docker. Montar o repositório numa pasta acessível de
 
 ```sh
 # broker1
-/caminho/TP2/run.sh broker --id broker1 --config /caminho/TP2/core/broker.conf
+/caminho/TP2/run.sh broker --id broker1 --config /caminho/TP2/core-tests/phase-1/config/broker.conf
 
 # sub1
-/caminho/TP2/run.sh subscriber --id sub1 --config /caminho/TP2/core/subscriber.conf
+/caminho/TP2/run.sh subscriber --id sub1 --config /caminho/TP2/core-tests/phase-1/config/subscriber.conf
 
 # pub1, logo após iniciar o subscritor
-/caminho/TP2/run.sh publisher --id pub1 --config /caminho/TP2/core/publisher.conf
+/caminho/TP2/run.sh publisher --id pub1 --config /caminho/TP2/core-tests/phase-1/config/publisher.conf
 ```
 
 Os registos são `/tmp/tp2-pub1.log` e `/tmp/tp2-sub1.log`, nos respetivos nós. O publicador gera 200 publicações G1 a 20/s, após esperar 2 s pela preparação das subscrições. Continua a transmitir pendentes até 10 s após a última publicação; termina antes se tudo estiver confirmado. O subscritor dura 25 s e o broker 30 s, contados desde os respetivos arranques.
@@ -36,9 +36,22 @@ Uma captura na ligação r1–r2 deve mostrar a aceitação de `OPEN` antes do p
 A [validação dos registos](../phases/phase3/01-delivery_and_validation.md) corre depois do ensaio, numa máquina onde os dois ficheiros estejam acessíveis:
 
 ```sh
-python3 /caminho/TP2/tools/validate.py --validate-publisher pub1 /caminho/TP2/core/publisher.conf /tmp/tp2-pub1.log --validate-subscriber sub1 /caminho/TP2/core/subscriber.conf /tmp/tp2-sub1.log
+python3 /caminho/TP2/tools/validate.py --validate-publisher pub1 /caminho/TP2/core-tests/phase-1/config/publisher.conf /tmp/tp2-pub1.log --validate-subscriber sub1 /caminho/TP2/core-tests/phase-1/config/subscriber.conf /tmp/tp2-sub1.log
 ```
 
 Se os registos estiverem isolados por nó, recolhê-los antes de validar ou usar uma pasta partilhada. Nos ensaios com expulsão, interpretar as mensagens em falta com a captura e o instante de fecho da sessão.
 
 Para configurar as condições na mesma topologia, lançar os participantes e guardar as capturas, consultar as [ferramentas de ensaio](../tools/README.md).
+
+## Organização dos ensaios arquivados
+
+Cada fase tem as suas próprias configurações em `phase-N/config/`. As fases 1 e 2 têm cópias independentes intencionalmente. Na fase 4, `subscriber6-timed.conf` substitui `subscriber6.conf` apenas no ensaio temporizado. As configurações de referência usam os caminhos de log originais dos exemplos CORE (`/tmp/tp2-*.log`); o lançador substitui esses caminhos quando executa um ensaio novo.
+
+Cada pasta de ensaio contém `figures/` (imagens originais), `captures/` (PCAPs) e `results/` (registos). Os logs aplicacionais, `conditions.json`, `pause.json` (quando existe), saídas de terminal não vazias e os caminhos de log originais ficam em `phase-N/<nome-do-ensaio>/results/`. Não se alterou o conteúdo dos logs nem dos PCAPs. Os PIDs e as saídas de terminal vazias não são necessários depois da execução.
+
+Para analisar os ensaios arquivados no Streamlit, selecionar `core-tests/phase-N/<nome-do-ensaio>`; as ferramentas procuram automaticamente as configurações e os logs correspondentes. Também continuam a aceitar pastas brutas geradas pelo lançador.
+
+- [Fase 1](phase-1/README.md)
+- [Fase 2](phase-2/README.md)
+- [Fase 3](phase-3/README.md)
+- [Fase 4](phase-4/README.md)

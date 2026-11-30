@@ -63,9 +63,7 @@ def run_experiment(arguments) -> int:
         participants.extend((f"pub{number}", "publisher", f"publisher{number}.conf") for number in range(1, 4))
     else:
         participants.extend((("sub1", "subscriber", "subscriber.conf"), ("pub1", "publisher", "publisher.conf")))
-    source = ROOT / "core"
-    if arguments.phase >= 3:
-        source /= f"phase{arguments.phase}"
+    source = ROOT / "core-tests" / f"phase-{arguments.phase}" / "config"
     configs = {}
     validation = [sys.executable, "-B", str(ROOT / "tools/validate.py")]
     routing_deadline = time.monotonic() + 60
@@ -97,7 +95,7 @@ def run_experiment(arguments) -> int:
     duration = max(getattr(config, "duration", 0) for config in configs.values()) + 10
     default_captures = ["broker1:eth0", "broker2:eth0", "broker3:eth0"] if arguments.phase == 4 else ["r1:eth0"]
     captures = arguments.capture or default_captures
-    metadata = {"phase": arguments.phase, "timed": arguments.timed, "started_unix_ms": time.time_ns() // 1_000_000, "captures": captures, "channels": {node: channel(node) for node, _, _ in participants}, "router_links": [dict(link.find("options").attrib) for link in ET.parse(ROOT / "core/topology.xml").findall("./links/link") if link.find("options") is not None]}
+    metadata = {"phase": arguments.phase, "timed": arguments.timed, "started_unix_ms": time.time_ns() // 1_000_000, "captures": captures, "channels": {node: channel(node) for node, _, _ in participants}, "router_links": [dict(link.find("options").attrib) for link in ET.parse(ROOT / "core-tests/topology.xml").findall("./links/link") if link.find("options") is not None]}
     (directory / "conditions.json").write_text(json.dumps(metadata, indent=2) + "\n")
     processes = []
     files = []
@@ -169,7 +167,7 @@ def main() -> int:
     arguments = parser.parse_args()
     try:
         if arguments.action == "network":
-            configure(ROOT / "core/topology.xml", arguments.delay_ms, arguments.loss)
+            configure(ROOT / "core-tests/topology.xml", arguments.delay_ms, arguments.loss)
             return 0
         if arguments.action == "node":
             arguments.pid_file.write_text(str(os.getpid()))

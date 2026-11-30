@@ -22,7 +22,7 @@ Montar o repositório e recolher os registos para validação numa pasta partilh
 Depois de iniciar a rede e confirmar a conectividade, preparar os comandos nos respetivos nós. Substituir `/caminho/TP2` pelo caminho dentro do contentor. Iniciar o broker, os seis subscritores e depois os três publicadores:
 
 ```sh
-/caminho/TP2/run.sh <papel> --id <nó> --config /caminho/TP2/core/phase3/<configuração>
+/caminho/TP2/run.sh <papel> --id <nó> --config /caminho/TP2/core-tests/phase-3/config/<configuração>
 ```
 
 Os publicadores esperam 5 s após abrir a sessão e geram 520 publicações no total. O subscritor dura 35 s e o broker 40 s desde os respetivos arranques; iniciar os processos logo uns a seguir aos outros.
@@ -48,15 +48,15 @@ Depois de todos os participantes terminarem, executar a ferramenta separada onde
 
 ```sh
 python3 /caminho/TP2/tools/validate.py \
-  --validate-publisher pub1 /caminho/TP2/core/phase3/publisher1.conf /tmp/tp2-pub1.log \
-  --validate-publisher pub2 /caminho/TP2/core/phase3/publisher2.conf /tmp/tp2-pub2.log \
-  --validate-publisher pub3 /caminho/TP2/core/phase3/publisher3.conf /tmp/tp2-pub3.log \
-  --validate-subscriber sub1 /caminho/TP2/core/phase3/subscriber1.conf /tmp/tp2-sub1.log \
-  --validate-subscriber sub2 /caminho/TP2/core/phase3/subscriber2.conf /tmp/tp2-sub2.log \
-  --validate-subscriber sub3 /caminho/TP2/core/phase3/subscriber3.conf /tmp/tp2-sub3.log \
-  --validate-subscriber sub4 /caminho/TP2/core/phase3/subscriber4.conf /tmp/tp2-sub4.log \
-  --validate-subscriber sub5 /caminho/TP2/core/phase3/subscriber5.conf /tmp/tp2-sub5.log \
-  --validate-subscriber sub6 /caminho/TP2/core/phase3/subscriber6.conf /tmp/tp2-sub6.log
+  --validate-publisher pub1 /caminho/TP2/core-tests/phase-3/config/publisher1.conf /tmp/tp2-pub1.log \
+  --validate-publisher pub2 /caminho/TP2/core-tests/phase-3/config/publisher2.conf /tmp/tp2-pub2.log \
+  --validate-publisher pub3 /caminho/TP2/core-tests/phase-3/config/publisher3.conf /tmp/tp2-pub3.log \
+  --validate-subscriber sub1 /caminho/TP2/core-tests/phase-3/config/subscriber1.conf /tmp/tp2-sub1.log \
+  --validate-subscriber sub2 /caminho/TP2/core-tests/phase-3/config/subscriber2.conf /tmp/tp2-sub2.log \
+  --validate-subscriber sub3 /caminho/TP2/core-tests/phase-3/config/subscriber3.conf /tmp/tp2-sub3.log \
+  --validate-subscriber sub4 /caminho/TP2/core-tests/phase-3/config/subscriber4.conf /tmp/tp2-sub4.log \
+  --validate-subscriber sub5 /caminho/TP2/core-tests/phase-3/config/subscriber5.conf /tmp/tp2-sub5.log \
+  --validate-subscriber sub6 /caminho/TP2/core-tests/phase-3/config/subscriber6.conf /tmp/tp2-sub6.log
 ```
 
 No ensaio normal, os seis subscritores devem apresentar `PASS`, com `missing=0`, `unexpected=0` e `G2_repeats=0`. Repetições G1 são contabilizadas e permitidas.
@@ -67,6 +67,8 @@ Guardar uma captura na ligação r1–r2 com o filtro `tcp.port == 7310 || udp.p
 
 Num ensaio separado, parar `sub3` com `SIGSTOP` durante 7 s e retomar com `SIGCONT`, com publicações ainda em curso. Com `evict_after=5`, deve ser expulso; os restantes devem continuar a receber. O validador estático reportará mensagens em falta em `sub3`, o que deve ser interpretado com o instante de expulsão e a captura.
 
-A execução real desta configuração no CORE e as capturas permanecem pendentes.
+Os ensaios arquivados encontram-se nas pastas `01-fanout-guarantees/` e `02-independence/`; os registos e condições estão em `results/` dentro de cada ensaio.
 
 O [lançador de ensaios](../../tools/README.md) coordena os dez participantes e recolhe as capturas na sessão CORE existente.
+
+As configurações de referência estão em `config/`. Os registos e condições de cada ensaio arquivado estão em `<nome-do-ensaio>/results/`.
