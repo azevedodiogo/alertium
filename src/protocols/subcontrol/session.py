@@ -44,6 +44,7 @@ class PendingRequest:
     completed: threading.Event = field(default_factory=threading.Event)
     response: ControlMessage | None = None
     failure: Exception | None = None
+    close_sent: bool = False
 
 
 # Gere uma sessão TCP com um pedido pendente por sentido.
@@ -72,6 +73,7 @@ class SubControl:
         self._request_lock = threading.Lock()
         self._send_lock = threading.Lock()
         self._pending: PendingRequest | None = None
+        self._peer_close_received = False
         self._reader_thread: threading.Thread | None = None
 
     # Expõe o sinal de cancelamento usado pelas threads que aguardam a sessão.
@@ -120,6 +122,13 @@ class SubControl:
     def send(self, message: ControlMessage) -> None:
         data = encode_control(message)
         with self._send_lock:
+            if message.operation == Operation.CLOSE and message.function == Function.REQUEST:
+                with self._state_lock:
+                    if self._peer_close_received:
+                        return
+                    if self._pending is not None and self._pending.operation == Operation.CLOSE:
+                        # A resposta ao vizinho só pode sair depois deste envio.
+                        self._pending.close_sent = True
             self._socket.sendall(data)
 
     # Constrói a resposta de sucesso ou negação para um pedido recebido.
@@ -141,7 +150,11 @@ class SubControl:
         try:
             with self._state_lock:
                 expected = SessionState.CLOSED if operation == Operation.OPEN else SessionState.OPEN
-                if self._closed.is_set() or self._state != expected:
+                joining_peer_close = (
+                    operation == Operation.CLOSE and self._peer_close_received
+                    and self._state == SessionState.CLOSING
+                )
+                if self._closed.is_set() or (self._state != expected and not joining_peer_close):
                     raise ConnectionError("SubControl session is not ready for this request")
                 if self.runtime.stopping() and operation != Operation.CLOSE:
                     raise InterruptedError("Process is stopping")
@@ -214,15 +227,19 @@ class SubControl:
             close_request = message.operation == Operation.CLOSE and self._state in (
                 SessionState.OPEN, SessionState.CLOSING,
             )
-            closing_locally = self._pending is not None and self._pending.operation == Operation.CLOSE
             if close_request:
+                self._peer_close_received = True
                 self._state = SessionState.CLOSING
+                wait_for_response = (
+                    self._pending is not None and self._pending.operation == Operation.CLOSE
+                    and self._pending.close_sent
+                )
             expected = SessionState.CLOSED if message.operation == Operation.OPEN else SessionState.OPEN
             valid_state = self._state == expected
         if close_request:
             self.send(self.response(message))
-            if not closing_locally:
-                self.abort()
+            if not wait_for_response:
+                self.abort(confirmed_peer_close=message.sender)
             return
         if not valid_state:
             self.send(self.response(message, Reason.INVALID_STATE))
@@ -266,6 +283,7 @@ class SubControl:
                     self._state = SessionState.CLOSED
                 elif message.operation == Operation.CLOSE:
                     self._state = SessionState.OPEN
+                    self._peer_close_received = False
                 pending.failure = RequestRejected(message.reason)
             else:
                 if message.operation == Operation.OPEN:
@@ -289,14 +307,18 @@ class SubControl:
             self.abort()
 
     # Fecha imediatamente, desbloqueia pedidos pendentes e avisa a aplicação.
-    def abort(self) -> None:
+    def abort(self, *, confirmed_peer_close: Role | None = None) -> None:
         with self._state_lock:
             if self._closed.is_set():
                 return
             self._state = SessionState.CLOSED
             self._closed.set()
             if self._pending is not None and not self._pending.completed.is_set():
-                self._pending.failure = ConnectionError("SubControl connection closed")
+                if confirmed_peer_close is not None and self._pending.operation == Operation.CLOSE:
+                    # A confirmação que enviámos conclui também o fecho local cancelado.
+                    self._pending.response = ControlMessage(Operation.CLOSE, Function.SUCCESS, confirmed_peer_close)
+                else:
+                    self._pending.failure = ConnectionError("SubControl connection closed")
                 self._pending.completed.set()
         try:
             self._socket.shutdown(socket.SHUT_RDWR)

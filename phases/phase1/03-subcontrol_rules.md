@@ -9,7 +9,7 @@ Descreve os fluxos normais das operações definidas no [cabeçalho](02-subcontr
 | `CLOSED` | Não existe uma sessão estabelecida. |
 | `OPENING` | Foi enviado `OPEN` e aguarda-se a resposta. |
 | `OPEN` | A sessão está estabelecida. |
-| `CLOSING` | Foi enviado `CLOSE` e aguarda-se a resposta. |
+| `CLOSING` | O fecho foi iniciado e está a concluir-se. |
 
 Cada participante mantém o seu estado por ligação. Uma ligação TCP pode existir sem a sessão SubControl estar estabelecida.
 
@@ -30,7 +30,9 @@ O broker recusa um ID que já esteja em uso por outra sessão ativa ou que coinc
 2. O outro participante envia sucesso, fecha a ligação TCP e passa para `CLOSED`.
 3. Quem iniciou o fecho recebe a confirmação, fecha a ligação TCP e passa para `CLOSED`.
 
-**Simultâneo:** ambos enviam `CLOSE` e passam para `CLOSING`. Cada um responde com sucesso ao pedido recebido. Ao receber a confirmação do seu próprio pedido, fecha a ligação TCP e passa para `CLOSED`.
+Se um participante recebe `CLOSE` enquanto o seu pedido local ainda aguarda envio, cancela esse envio. Confirma o pedido recebido, fecha o TCP e dá o fecho local por concluído.
+
+Quando os dois pedidos já foram enviados, cada lado confirma o pedido recebido. Depois de receber a confirmação do seu próprio pedido, fecha o TCP e passa para `CLOSED`.
 
 ## Pedidos e respostas
 

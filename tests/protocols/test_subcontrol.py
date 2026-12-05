@@ -116,60 +116,85 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(connection.settimeout.call_args_list[-1].args[0], 0.1)
         control.abort()
 
-    # Verifica que pedidos CLOSE simultâneos terminam sem impasse.
-    def test_simultaneous_close_does_not_deadlock(self):
-        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        client_socket.connect(listener.getsockname())
-        server_socket, _ = listener.accept()
-        listener.close()
+    # Abre uma sessão real entre um subscritor e um broker de teste.
+    def open_session_pair(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            client_socket = socket.create_connection(listener.getsockname())
+            self.addCleanup(client_socket.close)
+            server_socket, _ = listener.accept()
+            self.addCleanup(server_socket.close)
 
-        # Aceita a ligação de teste e responde ao OPEN.
+        # Aceita o pedido OPEN com o endereço UDP do broker.
         def accept(control, message):
             return control.response(message)
 
         client = SubControl(client_socket, "sub1", Role.SUBSCRIBER, 40001)
         server = SubControl(server_socket, "broker1", Role.BROKER, 40002, accept)
+        self.addCleanup(client.close)
+        self.addCleanup(server.close)
         client.start()
         server.start()
-        try:
-            client.request(Operation.OPEN, "sub1", 40001)
-            self.assertEqual(client.remote_udp, ("127.0.0.1", 40002))
-            self.assertEqual(server.remote_udp, ("127.0.0.1", 40001))
-            self.assertFalse(client._reader_thread.daemon)
-            self.assertFalse(server._reader_thread.daemon)
-            barrier = threading.Barrier(2)
+        client.request(Operation.OPEN, "sub1", 40001)
+        return client, server
 
-            # Coordena o envio de CLOSE dos dois lados antes de prosseguirem.
-            def synchronize_close(original_send):
-                # Espera na barreira quando há um pedido CLOSE prestes a ser enviado.
-                def send(message):
-                    if message.operation == Operation.CLOSE and message.function == Function.REQUEST:
-                        barrier.wait(timeout=2)
-                    original_send(message)
-                return send
+    # Verifica que dois CLOSE que já se cruzaram recebem ambas as confirmações.
+    def test_simultaneous_close_does_not_deadlock(self):
+        client, server = self.open_session_pair()
+        self.assertEqual(client.remote_udp, ("127.0.0.1", 40002))
+        self.assertEqual(server.remote_udp, ("127.0.0.1", 40001))
+        self.assertFalse(client._reader_thread.daemon)
+        self.assertFalse(server._reader_thread.daemon)
+        barrier = threading.Barrier(2)
 
-            client.send = synchronize_close(client.send)
-            server.send = synchronize_close(server.send)
-            with ThreadPoolExecutor(max_workers=2) as workers:
-                results = [
-                    workers.submit(control.request, Operation.CLOSE)
-                    for control in (client, server)
-                ]
-                for result in results:
-                    result.result(timeout=3)
-            self.assertEqual(client.state, SessionState.CLOSED)
-            self.assertEqual(server.state, SessionState.CLOSED)
-            self.assertTrue(client.closed.wait(1))
-            self.assertTrue(server.closed.wait(1))
-            client._reader_thread.join(timeout=1)
-            server._reader_thread.join(timeout=1)
-            self.assertEqual(client._socket.fileno(), -1)
-            self.assertEqual(server._socket.fileno(), -1)
-        finally:
-            client.close()
-            server.close()
-        self.assertFalse(client._reader_thread.is_alive())
-        self.assertFalse(server._reader_thread.is_alive())
+        # Só trata o pedido quando os dois lados já o receberam.
+        def synchronize_receivers(handle):
+            # Espera pelo outro recetor antes de responder ao CLOSE.
+            def handle_request(message):
+                if message.operation == Operation.CLOSE:
+                    barrier.wait(timeout=2)
+                handle(message)
+            return handle_request
+
+        client._handle_request = synchronize_receivers(client._handle_request)
+        server._handle_request = synchronize_receivers(server._handle_request)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = [workers.submit(control.request, Operation.CLOSE) for control in (client, server)]
+            for result in results:
+                self.assertEqual(result.result(timeout=3).function, Function.SUCCESS)
+
+        for control in (client, server):
+            self.assertTrue(control.closed.wait(1))
+            control._reader_thread.join(timeout=1)
+            self.assertFalse(control._reader_thread.is_alive())
+            self.assertEqual(control.state, SessionState.CLOSED)
+            self.assertEqual(control._socket.fileno(), -1)
+
+    # Reproduz a corrida em que o pedido remoto chega antes do envio local.
+    def test_peer_close_cancels_pending_local_close_before_send(self):
+        client, server = self.open_session_pair()
+        local_pending = threading.Event()
+        resume_local = threading.Event()
+        original_send = client.send
+
+        # Suspende o pedido local antes do acesso ao socket.
+        def pause_local_request(message):
+            if message.operation == Operation.CLOSE and message.function == Function.REQUEST:
+                local_pending.set()
+                if not resume_local.wait(3):
+                    raise TimeoutError("Test did not resume the local CLOSE")
+            original_send(message)
+
+        client.send = pause_local_request
+        with patch.object(client, "_socket", wraps=client._socket) as connection:
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                local = worker.submit(client.request, Operation.CLOSE)
+                try:
+                    self.assertTrue(local_pending.wait(2))
+                    self.assertEqual(server.request(Operation.CLOSE, timeout=2).function, Function.SUCCESS)
+                    self.assertTrue(client.closed.wait(2))
+                finally:
+                    resume_local.set()
+                self.assertEqual(local.result(timeout=2), ControlMessage(Operation.CLOSE, Function.SUCCESS, Role.BROKER))
+            connection.sendall.assert_called_once_with(encode_control(ControlMessage(Operation.CLOSE, Function.SUCCESS, Role.SUBSCRIBER)))
